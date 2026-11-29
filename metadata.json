@@ -1,0 +1,6 @@
+{
+  "name": "מה נפתח? | בין לבין - הרשמה למפגשים",
+  "description": "דף הרשמה למפגשי הנשים 'מה נפתח?' בהנחיית דלית כורה ואלסי זיסלמן — בין לבין | מרחבים לנשים.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

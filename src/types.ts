@@ -1,0 +1,89 @@
+export type SessionId = 'age_45_60' | 'age_60_plus';
+
+export type RegistrationStatus = 'רשומה' | 'רשימת המתנה';
+export type PaymentStatus = 'ממתינה לתשלום' | 'שולם' | 'רשימת המתנה';
+export type ConfirmationSentStatus = 'טרם נשלח' | 'נשלח בוואטסאפ' | 'נשלח במייל';
+
+export const HOW_HEARD_OPTIONS = [
+  'דרך המרכז הקהילתי',
+  'קבוצת ווטסאפ',
+  'פייסבוק',
+  'המלצה מחברה',
+  'מכירה את בין לבין',
+  'אחר',
+] as const;
+
+export interface SessionConfig {
+  id: SessionId;
+  title: string;
+  dateLabel: string;
+  timeLabel: string;
+  location: string;
+  priceNis: number;
+  quota: number;
+  payboxUrl: string;
+}
+
+export interface PublicSessionInfo {
+  id: SessionId;
+  title: string;
+  dateLabel: string;
+  timeLabel: string;
+  location: string;
+  priceNis: number;
+  quota: number;
+  registeredCount: number;
+  waitlistCount: number;
+  remainingSpots: number;
+  isFull: boolean;
+}
+
+export interface AdminSessionInfo extends PublicSessionInfo {
+  payboxUrl: string;
+}
+
+export interface RegistrationRecord {
+  id: string;
+  createdAt: string;
+  createdAtFormatted: string;
+  sessionId: SessionId;
+  sessionTitle: string;
+  sessionDateLabel: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  normalizedPhone: string;
+  email: string;
+  city: string;
+  howHeard: string;
+  updatesConsent: boolean;
+  registrationStatus: RegistrationStatus;
+  paymentStatus: PaymentStatus;
+  paidAmount: number;
+  confirmationSentStatus: ConfirmationSentStatus;
+}
+
+export interface RegisterPayload {
+  sessionId: SessionId;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  city: string;
+  howHeard: string;
+  updatesConsent: boolean;
+  joinWaitlist?: boolean;
+}
+
+export interface RegisterResponse {
+  success: boolean;
+  registrationId: string;
+  registrationStatus: RegistrationStatus;
+  fullName: string;
+  sessionTitle: string;
+  dateLabel: string;
+  timeLabel: string;
+  location: string;
+  priceNis: number;
+  payboxUrl: string | null;
+}
