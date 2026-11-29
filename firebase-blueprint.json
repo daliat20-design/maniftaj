@@ -1,0 +1,240 @@
+{
+  "entities": {
+    "Session": {
+      "title": "Session",
+      "description": "Configuration and live counts for an event session (age group).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["age_45_60", "age_60_plus"],
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dateLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "timeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "priceNis": {
+          "type": "number"
+        },
+        "quota": {
+          "type": "number"
+        },
+        "registeredCount": {
+          "type": "number"
+        },
+        "waitlistCount": {
+          "type": "number"
+        },
+        "payboxUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastRegistrationId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "dateLabel",
+        "timeLabel",
+        "location",
+        "priceNis",
+        "quota",
+        "registeredCount",
+        "waitlistCount",
+        "payboxUrl",
+        "updatedAt"
+      ]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Private registration record for a participant in a session.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "enum": ["age_45_60", "age_60_plus"],
+          "maxLength": 32
+        },
+        "sessionTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sessionDateLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "firstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lastName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 20
+        },
+        "normalizedPhone": {
+          "type": "string",
+          "pattern": "^05[0-9]{8}$",
+          "maxLength": 10
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 150
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "howHeard": {
+          "type": "string",
+          "enum": [
+            "דרך המרכז הקהילתי",
+            "קבוצת ווטסאפ",
+            "פייסבוק",
+            "המלצה מחברה",
+            "מכירה את בין לבין",
+            "אחר"
+          ],
+          "maxLength": 60
+        },
+        "updatesConsent": {
+          "type": "boolean"
+        },
+        "registrationStatus": {
+          "type": "string",
+          "enum": ["רשומה", "רשימת המתנה"],
+          "maxLength": 30
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["ממתינה לתשלום", "שולם", "רשימת המתנה"],
+          "maxLength": 30
+        },
+        "paidAmount": {
+          "type": "number"
+        },
+        "confirmationSentStatus": {
+          "type": "string",
+          "enum": ["טרם נשלח", "נשלח בוואטסאפ", "נשלח במייל"],
+          "maxLength": 30
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "sessionId",
+        "sessionTitle",
+        "sessionDateLabel",
+        "firstName",
+        "lastName",
+        "phone",
+        "normalizedPhone",
+        "email",
+        "city",
+        "howHeard",
+        "updatesConsent",
+        "registrationStatus",
+        "paymentStatus",
+        "paidAmount",
+        "confirmationSentStatus",
+        "createdAt"
+      ]
+    },
+    "PhoneLock": {
+      "title": "PhoneLock",
+      "description": "Duplicate prevention marker keyed by sessionId_normalizedPhone containing zero PII.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "enum": ["age_45_60", "age_60_plus"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["sessionId", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized organizer email allowed to manage sessions and registrations.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 150
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/Session" },
+      "description": "Publicly readable session info and atomic counters; configuration fields editable only by admins."
+    },
+    "/registrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "Private participant registration records. Public can create atomically; only admins can read, update, or delete."
+    },
+    "/phone_locks/{lockId}": {
+      "schema": { "$ref": "#/entities/PhoneLock" },
+      "description": "Duplicate phone prevention markers. Single-doc get allowed for exact key; list denied; create coupled atomically with registration."
+    },
+    "/admins/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized organizer emails (such as Elsi) added by an admin."
+    }
+  }
+}

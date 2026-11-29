@@ -36,15 +36,14 @@ export interface PublicSessionInfo {
   waitlistCount: number;
   remainingSpots: number;
   isFull: boolean;
-}
-
-export interface AdminSessionInfo extends PublicSessionInfo {
   payboxUrl: string;
 }
 
+export interface AdminSessionInfo extends PublicSessionInfo {}
+
 export interface RegistrationRecord {
   id: string;
-  createdAt: string;
+  createdAtMs: number;
   createdAtFormatted: string;
   sessionId: SessionId;
   sessionTitle: string;
@@ -61,6 +60,12 @@ export interface RegistrationRecord {
   paymentStatus: PaymentStatus;
   paidAmount: number;
   confirmationSentStatus: ConfirmationSentStatus;
+}
+
+export interface AdminUserRecord {
+  email: string;
+  name?: string;
+  addedBy: string;
 }
 
 export interface RegisterPayload {

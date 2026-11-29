@@ -1,0 +1,273 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 150;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email.lower() == 'daliat20@gmail.com';
+    }
+
+    function isAddedAdmin() {
+      return isVerifiedEmail()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || isAddedAdmin();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 150
+        && id == id.lower()
+        && id.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'dateLabel', 'timeLabel', 'location',
+          'priceNis', 'quota', 'registeredCount', 'waitlistCount',
+          'payboxUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'dateLabel', 'timeLabel', 'location',
+          'priceNis', 'quota', 'registeredCount', 'waitlistCount',
+          'payboxUrl', 'lastRegistrationId', 'updatedAt'
+        ])
+        && data.id in ['age_45_60', 'age_60_plus']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 120
+        && data.timeLabel is string && data.timeLabel.size() >= 1 && data.timeLabel.size() <= 80
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 160
+        && data.priceNis is number && data.priceNis >= 0 && data.priceNis <= 5000
+        && data.quota is int && data.quota >= 1 && data.quota <= 500
+        && data.registeredCount is int && data.registeredCount >= 0 && data.registeredCount <= 1000
+        && data.waitlistCount is int && data.waitlistCount >= 0 && data.waitlistCount <= 1000
+        && data.payboxUrl is string && data.payboxUrl.size() <= 500
+        && (data.payboxUrl == '' || data.payboxUrl.matches('^https?://.*'))
+        && (!('lastRegistrationId' in data) || (data.lastRegistrationId is string && data.lastRegistrationId.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+          'sessionId', 'sessionTitle', 'sessionDateLabel',
+          'firstName', 'lastName', 'phone', 'normalizedPhone',
+          'email', 'city', 'howHeard', 'updatesConsent',
+          'registrationStatus', 'paymentStatus', 'paidAmount',
+          'confirmationSentStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId', 'sessionTitle', 'sessionDateLabel',
+          'firstName', 'lastName', 'phone', 'normalizedPhone',
+          'email', 'city', 'howHeard', 'updatesConsent',
+          'registrationStatus', 'paymentStatus', 'paidAmount',
+          'confirmationSentStatus', 'createdAt'
+        ])
+        && data.sessionId in ['age_45_60', 'age_60_plus']
+        && data.sessionTitle is string && data.sessionTitle.size() >= 1 && data.sessionTitle.size() <= 120
+        && data.sessionDateLabel is string && data.sessionDateLabel.size() >= 1 && data.sessionDateLabel.size() <= 120
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 20
+        && data.normalizedPhone is string && data.normalizedPhone.size() == 10 && data.normalizedPhone.matches('^05[0-9]{8}$')
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 100
+        && data.howHeard in [
+          'דרך המרכז הקהילתי',
+          'קבוצת ווטסאפ',
+          'פייסבוק',
+          'המלצה מחברה',
+          'מכירה את בין לבין',
+          'אחר'
+        ]
+        && data.updatesConsent is bool
+        && data.registrationStatus in ['רשומה', 'רשימת המתנה']
+        && data.paymentStatus in ['ממתינה לתשלום', 'שולם', 'רשימת המתנה']
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000
+        && data.confirmationSentStatus in ['טרם נשלח', 'נשלח בוואטסאפ', 'נשלח במייל']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhoneLock(data) {
+      return data.keys().hasAll(['sessionId', 'createdAt'])
+        && data.keys().hasOnly(['sessionId', 'createdAt'])
+        && data.sessionId in ['age_45_60', 'age_60_plus']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'name', 'addedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && (!('name' in data) || (data.name is string && data.name.size() <= 80))
+        && data.addedBy is string && data.addedBy.size() >= 5 && data.addedBy.size() <= 150
+        && data.createdAt is timestamp;
+    }
+
+    function isPublicRegistrationCounterIncrement(sessionId) {
+      return existing().registeredCount < existing().quota
+        && incoming().registeredCount == existing().registeredCount + 1
+        && incoming().lastRegistrationId is string
+        && incoming().lastRegistrationId.size() <= 128
+        && incoming().lastRegistrationId.matches('^' + sessionId + '_05[0-9]{8}$')
+        && existsAfter(/databases/$(database)/documents/registrations/$(incoming().lastRegistrationId))
+        && getAfter(/databases/$(database)/documents/registrations/$(incoming().lastRegistrationId)).data.sessionId == sessionId
+        && getAfter(/databases/$(database)/documents/registrations/$(incoming().lastRegistrationId)).data.registrationStatus == 'רשומה';
+    }
+
+    function isPublicWaitlistCounterIncrement(sessionId) {
+      return existing().registeredCount >= existing().quota
+        && incoming().waitlistCount == existing().waitlistCount + 1
+        && incoming().lastRegistrationId is string
+        && incoming().lastRegistrationId.size() <= 128
+        && incoming().lastRegistrationId.matches('^' + sessionId + '_05[0-9]{8}$')
+        && existsAfter(/databases/$(database)/documents/registrations/$(incoming().lastRegistrationId))
+        && getAfter(/databases/$(database)/documents/registrations/$(incoming().lastRegistrationId)).data.sessionId == sessionId
+        && getAfter(/databases/$(database)/documents/registrations/$(incoming().lastRegistrationId)).data.registrationStatus == 'רשימת המתנה';
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if isAdmin();
+      allow create: if isValidId(sessionId)
+        && sessionId in ['age_45_60', 'age_60_plus']
+        && isValidSession(incoming())
+        && incoming().id == sessionId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            !exists(/databases/$(database)/documents/sessions/$(sessionId))
+            && incoming().registeredCount == 0
+            && incoming().waitlistCount == 0
+            && incoming().priceNis == 50
+            && incoming().quota == 30
+            && incoming().timeLabel == '19:00 עד 20:15'
+            && incoming().location == 'מרכז קהילתי זאב גלר, כפר סבא'
+            && (
+              (sessionId == 'age_45_60' && incoming().title == 'נשים בגילאי 45 עד 60' && incoming().dateLabel == '26.12.2026')
+              || (sessionId == 'age_60_plus' && incoming().title == 'נשים בגילאי 60+' && incoming().dateLabel == '23.12.2027')
+            )
+            && incoming().payboxUrl == 'https://links.payboxapp.com/BgygqM82s8b'
+          )
+        );
+      allow update: if isValidId(sessionId)
+        && isValidSession(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            sessionId == 'age_45_60'
+            && existing().dateLabel == '16.01.2027'
+            && incoming().dateLabel == '26.12.2026'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['dateLabel', 'updatedAt'])
+          )
+          || (
+            isPublicRegistrationCounterIncrement(sessionId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'lastRegistrationId', 'updatedAt'])
+          )
+          || (
+            isPublicWaitlistCounterIncrement(sessionId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['waitlistCount', 'lastRegistrationId', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && isAdmin();
+      allow list: if isAdmin() && resource.data.sessionId in ['age_45_60', 'age_60_plus'];
+      allow create: if isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && registrationId == (incoming().sessionId + '_' + incoming().normalizedPhone)
+        && incoming().createdAt == request.time
+        && incoming().paidAmount == 0
+        && incoming().confirmationSentStatus == 'טרם נשלח'
+        && exists(/databases/$(database)/documents/sessions/$(incoming().sessionId))
+        && existsAfter(/databases/$(database)/documents/phone_locks/$(registrationId))
+        && (
+          (
+            incoming().registrationStatus == 'רשומה'
+            && incoming().paymentStatus == 'ממתינה לתשלום'
+            && get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount < get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.quota
+            && getAfter(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount == get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount + 1
+          )
+          || (
+            incoming().registrationStatus == 'רשימת המתנה'
+            && incoming().paymentStatus == 'רשימת המתנה'
+            && get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount >= get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.quota
+            && getAfter(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.waitlistCount == get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.waitlistCount + 1
+          )
+        );
+      allow update: if isValidId(registrationId)
+        && isAdmin()
+        && isValidRegistration(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().sessionId == existing().sessionId
+        && incoming().normalizedPhone == existing().normalizedPhone
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'registrationStatus',
+          'paymentStatus',
+          'paidAmount',
+          'confirmationSentStatus'
+        ]);
+      allow delete: if isValidId(registrationId) && isAdmin();
+    }
+
+    match /phone_locks/{lockId} {
+      allow get: if isValidId(lockId);
+      allow list: if false;
+      allow create: if isValidId(lockId)
+        && isValidPhoneLock(incoming())
+        && incoming().createdAt == request.time
+        && lockId.matches('^' + incoming().sessionId + '_05[0-9]{8}$')
+        && existsAfter(/databases/$(database)/documents/registrations/$(lockId));
+      allow update: if false;
+      allow delete: if isValidId(lockId) && isAdmin();
+    }
+
+    match /admins/{adminEmail} {
+      allow get: if isValidEmailDocId(adminEmail)
+        && (isAdmin() || (isVerifiedEmail() && request.auth.token.email.lower() == adminEmail));
+      allow list: if isAdmin() && resource.data.email is string;
+      allow create: if isValidEmailDocId(adminEmail)
+        && isAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().email == adminEmail
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidEmailDocId(adminEmail)
+        && isAdmin()
+        && adminEmail != 'daliat20@gmail.com';
+    }
+  }
+}

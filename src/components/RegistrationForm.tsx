@@ -6,6 +6,11 @@ import {
   type RegisterResponse,
   type SessionId,
 } from '../types';
+import {
+  normalizeIsraeliPhone,
+  RegistrationDomainError,
+  submitRegistration,
+} from '../services/registrationService';
 
 interface RegistrationFormProps {
   sessions: PublicSessionInfo[];
@@ -22,14 +27,6 @@ interface FieldErrors {
   email?: string;
   city?: string;
   howHeard?: string;
-}
-
-function normalizePhoneClient(raw: string): string | null {
-  let digits = raw.replace(/[^\d+]/g, '');
-  if (digits.startsWith('+972')) digits = '0' + digits.slice(4);
-  else if (digits.startsWith('972')) digits = '0' + digits.slice(3);
-  digits = digits.replace(/\D/g, '');
-  return /^05\d{8}$/.test(digits) ? digits : null;
 }
 
 export function RegistrationForm({
@@ -53,6 +50,7 @@ export function RegistrationForm({
 
   const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
   const isSelectedFull = selectedSession?.isFull ?? false;
+  const displayPrice = selectedSession?.priceNis ?? sessions[0]?.priceNis ?? 50;
 
   const validate = (): boolean => {
     const next: FieldErrors = {};
@@ -65,7 +63,7 @@ export function RegistrationForm({
     if (!lastName.trim()) {
       next.lastName = 'נא למלא שם משפחה';
     }
-    if (!normalizePhoneClient(phone)) {
+    if (!normalizeIsraeliPhone(phone)) {
       next.phone = 'נא להזין מספר טלפון נייד תקין (לדוגמה 050-1234567)';
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
@@ -88,36 +86,29 @@ export function RegistrationForm({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId,
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          city: city.trim(),
-          howHeard,
-          updatesConsent,
-          joinWaitlist: isSelectedFull,
-        }),
+      const response = await submitRegistration({
+        sessionId,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        city: city.trim(),
+        howHeard,
+        updatesConsent,
+        joinWaitlist: isSelectedFull,
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        if (data?.code === 'SESSION_FULL') {
+      await onRefreshSessions();
+      onSuccess(response);
+    } catch (err) {
+      if (err instanceof RegistrationDomainError) {
+        if (err.code === 'SESSION_FULL') {
           await onRefreshSessions();
         }
-        setServerError(data?.error || 'אירעה שגיאה בשמירת הפרטים, אנא נסי שוב.');
-        return;
+        setServerError(err.message);
+      } else {
+        setServerError('אירעה שגיאה בשמירת הפרטים. אנא בדקי את החיבור ונסי שוב.');
       }
-
-      await onRefreshSessions();
-      onSuccess(data as RegisterResponse);
-    } catch {
-      setServerError('לא הצלחנו להתחבר לשרת כרגע. אנא בדקי את החיבור ונסי שוב.');
     } finally {
       setSubmitting(false);
     }
@@ -422,12 +413,12 @@ export function RegistrationForm({
               המפגש שנבחר מלא כרגע — הרשמה לרשימת המתנה ללא תשלום.
             </p>
             <p className="text-[#456863]">
-              במידה ויתפנה מקום, דלית ואלסי יצרו איתך קשר להסדרת התשלום בפייבוקס (50 ש״ח).
+              במידה ויתפנה מקום, דלית ואלסי יצרו איתך קשר להסדרת התשלום בפייבוקס ({displayPrice} ש״ח).
             </p>
           </div>
         ) : (
           <div className="space-y-1 text-sm sm:text-base text-[#0F433E]">
-            <p className="font-semibold tabular-nums">עלות ההשתתפות: 50 ש״ח.</p>
+            <p className="font-semibold tabular-nums">עלות ההשתתפות: {displayPrice} ש״ח.</p>
             <p className="text-[#456863]">ההרשמה תושלם לאחר קבלת התשלום בפייבוקס.</p>
           </div>
         )}

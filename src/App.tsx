@@ -10,6 +10,7 @@ import {
 import { RegistrationForm } from './components/RegistrationForm';
 import { ConfirmationCard } from './components/ConfirmationCard';
 import { OrganizerPanel } from './components/OrganizerPanel';
+import { fetchPublicSessions } from './services/registrationService';
 import type { PublicSessionInfo, RegisterResponse } from './types';
 
 type AppView = 'register' | 'organizer';
@@ -29,12 +30,10 @@ export default function App() {
 
   const fetchSessions = useCallback(async () => {
     try {
-      const res = await fetch('/api/sessions');
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.sessions)) {
-        setSessions(data.sessions);
-      }
+      const loaded = await fetchPublicSessions();
+      setSessions(loaded);
+    } catch (err) {
+      console.error('Failed to load sessions:', err);
     } finally {
       setLoadingSessions(false);
     }
@@ -169,7 +168,7 @@ export default function App() {
                     <MapPin className="w-4 h-4 text-[#E0634B] shrink-0" />
                     <dt className="sr-only">מיקום</dt>
                     <dd className="font-medium text-[#0F433E]">
-                      מרכז קהילתי זאב גלר, כפר סבא
+                      {sessions[0]?.location || 'מרכז קהילתי זאב גלר, כפר סבא'}
                     </dd>
                   </div>
 
@@ -177,14 +176,20 @@ export default function App() {
                     <Clock className="w-4 h-4 text-[#5C9B8F] shrink-0" />
                     <dt className="text-[#456863]">שעות:</dt>
                     <dd className="font-semibold text-[#0F433E] tabular-nums">
-                      19:00 עד 20:15
+                      {sessions.length > 1 && sessions[0].timeLabel !== sessions[1].timeLabel
+                        ? `${sessions[0].timeLabel} / ${sessions[1].timeLabel}`
+                        : sessions[0]?.timeLabel || '19:00 עד 20:15'}
                     </dd>
                   </div>
 
                   <div className="py-2.5 flex items-center gap-3">
                     <Coins className="w-4 h-4 text-[#E89B25] shrink-0" />
                     <dt className="text-[#456863]">עלות השתתפות:</dt>
-                    <dd className="font-bold text-[#0F433E] tabular-nums">50 ש״ח</dd>
+                    <dd className="font-bold text-[#0F433E] tabular-nums">
+                      {sessions.length > 1 && sessions[0].priceNis !== sessions[1].priceNis
+                        ? `${sessions[0].priceNis} / ${sessions[1].priceNis} ש״ח`
+                        : `${sessions[0]?.priceNis ?? 50} ש״ח`}
+                    </dd>
                   </div>
 
                   {sessions.length > 0 && (

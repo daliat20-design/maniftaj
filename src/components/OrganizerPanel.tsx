@@ -10,9 +10,24 @@ import {
   Lock,
   ArrowUpRight,
   Users,
+  UserPlus,
 } from 'lucide-react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
+import {
+  addAuthorizedAdmin,
+  checkIsAuthorizedAdmin,
+  deleteRegistrationRecord,
+  downloadRegistrationsCsv,
+  fetchAdminDashboard,
+  PRIMARY_ADMIN_EMAIL,
+  removeAuthorizedAdmin,
+  saveSessionConfigs,
+  updateRegistrationRecord,
+} from '../services/registrationService';
 import type {
   AdminSessionInfo,
+  AdminUserRecord,
   ConfirmationSentStatus,
   PaymentStatus,
   RegistrationRecord,
@@ -24,111 +39,147 @@ interface OrganizerPanelProps {
   onSessionsUpdated: () => Promise<void>;
 }
 
+interface DraftSessionState {
+  title: string;
+  dateLabel: string;
+  timeLabel: string;
+  location: string;
+  priceNis: number;
+  quota: number;
+  payboxUrl: string;
+}
+
 export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPanelProps) {
-  const [token, setToken] = useState<string | null>(null);
-  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
-  const [passcodeInput, setPasscodeInput] = useState('');
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAuthorized, setIsAuthorized] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
   const [sessions, setSessions] = useState<AdminSessionInfo[]>([]);
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
+  const [admins, setAdmins] = useState<AdminUserRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAdminAccess, setShowAdminAccess] = useState(false);
 
   const [sessionFilter, setSessionFilter] = useState<'all' | SessionId>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Editable session settings state
-  const [draftSessions, setDraftSessions] = useState<
-    Record<SessionId, { dateLabel: string; quota: number; payboxUrl: string }>
-  >({
-    age_45_60: { dateLabel: '', quota: 12, payboxUrl: '' },
-    age_60_plus: { dateLabel: '', quota: 12, payboxUrl: '' },
+  const [draftSessions, setDraftSessions] = useState<Record<SessionId, DraftSessionState>>({
+    age_45_60: {
+      title: '',
+      dateLabel: '',
+      timeLabel: '',
+      location: '',
+      priceNis: 50,
+      quota: 30,
+      payboxUrl: '',
+    },
+    age_60_plus: {
+      title: '',
+      dateLabel: '',
+      timeLabel: '',
+      location: '',
+      priceNis: 50,
+      quota: 30,
+      payboxUrl: '',
+    },
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch('/api/admin/auth-status')
-      .then((r) => r.json())
-      .then((data) => setNeedsSetup(Boolean(data.needsSetup)))
-      .catch(() => setNeedsSetup(false));
+  // Co-host management state
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminName, setNewAdminName] = useState('');
+  const [adminManageMessage, setAdminManageMessage] = useState<string | null>(null);
+
+  const loadDashboard = useCallback(async () => {
+    setLoadingData(true);
+    try {
+      const data = await fetchAdminDashboard();
+      setSessions(data.sessions);
+      setRegistrations(data.registrations);
+      setAdmins(data.admins);
+
+      const s45 = data.sessions.find((s) => s.id === 'age_45_60');
+      const s60 = data.sessions.find((s) => s.id === 'age_60_plus');
+      setDraftSessions({
+        age_45_60: {
+          title: s45?.title ?? '',
+          dateLabel: s45?.dateLabel ?? '',
+          timeLabel: s45?.timeLabel ?? '',
+          location: s45?.location ?? '',
+          priceNis: s45?.priceNis ?? 50,
+          quota: s45?.quota ?? 30,
+          payboxUrl: s45?.payboxUrl ?? '',
+        },
+        age_60_plus: {
+          title: s60?.title ?? '',
+          dateLabel: s60?.dateLabel ?? '',
+          timeLabel: s60?.timeLabel ?? '',
+          location: s60?.location ?? '',
+          priceNis: s60?.priceNis ?? 50,
+          quota: s60?.quota ?? 30,
+          payboxUrl: s60?.payboxUrl ?? '',
+        },
+      });
+    } finally {
+      setLoadingData(false);
+    }
   }, []);
 
-  const loadDashboard = useCallback(
-    async (authToken: string) => {
-      setLoadingData(true);
-      try {
-        const res = await fetch('/api/admin/dashboard', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        if (res.status === 401) {
-          setToken(null);
-          return;
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (currentUser) {
+        const ok = await checkIsAuthorizedAdmin(currentUser);
+        setIsAuthorized(ok);
+        if (ok) {
+          setAuthError(null);
+          await loadDashboard();
+        } else {
+          setAuthError('לחשבון Google זה אין הרשאת ניהול. הכניסה מיועדת לדלית ולאלסי בלבד.');
         }
-        const data = await res.json();
-        const loadedSessions = (data.sessions ?? []) as AdminSessionInfo[];
-        setSessions(loadedSessions);
-        setRegistrations((data.registrations ?? []) as RegistrationRecord[]);
-
-        const s45 = loadedSessions.find((s) => s.id === 'age_45_60');
-        const s60 = loadedSessions.find((s) => s.id === 'age_60_plus');
-        setDraftSessions({
-          age_45_60: {
-            dateLabel: s45?.dateLabel ?? '',
-            quota: s45?.quota ?? 12,
-            payboxUrl: s45?.payboxUrl ?? '',
-          },
-          age_60_plus: {
-            dateLabel: s60?.dateLabel ?? '',
-            quota: s60?.quota ?? 12,
-            payboxUrl: s60?.payboxUrl ?? '',
-          },
-        });
-      } finally {
-        setLoadingData(false);
+      } else {
+        setIsAuthorized(false);
       }
-    },
-    []
-  );
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, [loadDashboard]);
 
-  const handleAuthSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleGoogleLogin = async () => {
     setAuthError(null);
-    if (!passcodeInput.trim()) {
-      setAuthError('יש להזין סיסמה');
-      return;
-    }
     setAuthLoading(true);
     try {
-      const endpoint = needsSetup ? '/api/admin/setup' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: passcodeInput.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'שגיאה בהתחברות');
-        return;
+      const cred = await signInWithPopup(auth, googleProvider);
+      const ok = await checkIsAuthorizedAdmin(cred.user);
+      setIsAuthorized(ok);
+      if (!ok) {
+        setAuthError('לחשבון Google זה אין הרשאת ניהול. הכניסה מיועדת לדלית ולאלסי בלבד.');
+      } else {
+        await loadDashboard();
       }
-      setNeedsSetup(false);
-      setPasscodeInput('');
-      setToken(data.token);
-      await loadDashboard(data.token);
-    } catch {
-      setAuthError('שגיאת חיבור לשרת');
+    } catch (err) {
+      console.error('Google Sign-In error:', err);
+      setAuthError('ההתחברות עם Google בוטלה או נכשלה, אנא נסי שוב.');
     } finally {
       setAuthLoading(false);
     }
   };
 
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setIsAuthorized(false);
+    onBackToForm();
+  };
+
   const handleUpdateRecord = async (
-    id: string,
+    reg: RegistrationRecord,
     patch: {
       paymentStatus?: PaymentStatus;
       paidAmount?: number;
@@ -136,141 +187,130 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
       promoteToRegistered?: boolean;
     }
   ) => {
-    if (!token) return;
-    const res = await fetch(`/api/admin/registrations/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      await loadDashboard(token);
-      await onSessionsUpdated();
-      setActionFeedback('הפרטים עודכנו');
-      setTimeout(() => setActionFeedback(null), 2000);
-    }
+    const session = sessions.find((s) => s.id === reg.sessionId);
+    await updateRegistrationRecord(reg, patch, session?.priceNis ?? 50);
+    await loadDashboard();
+    await onSessionsUpdated();
+    setActionFeedback('הפרטים עודכנו');
+    setTimeout(() => setActionFeedback(null), 2000);
   };
 
-  const handleDeleteRecord = async (id: string) => {
-    if (!token) return;
-    const res = await fetch(`/api/admin/registrations/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      setConfirmDeleteId(null);
-      await loadDashboard(token);
-      await onSessionsUpdated();
-    }
+  const handleDeleteRecord = async (reg: RegistrationRecord) => {
+    await deleteRegistrationRecord(reg);
+    setConfirmDeleteId(null);
+    await loadDashboard();
+    await onSessionsUpdated();
   };
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token) return;
     setSavingSettings(true);
     setSettingsMessage(null);
     try {
-      const res = await fetch('/api/admin/sessions', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          sessions: [
-            { id: 'age_45_60', ...draftSessions.age_45_60 },
-            { id: 'age_60_plus', ...draftSessions.age_60_plus },
-          ],
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setSettingsMessage(data.error || 'שגיאה בשמירת ההגדרות');
-        return;
-      }
-      setSettingsMessage('הגדרות המפגשים נשמרו בהצלחה');
-      await loadDashboard(token);
+      await saveSessionConfigs([
+        { id: 'age_45_60', ...draftSessions.age_45_60 },
+        { id: 'age_60_plus', ...draftSessions.age_60_plus },
+      ]);
+      setSettingsMessage('הגדרות המפגשים נשמרו בהצלחה ומופיעות כעת בדף ההרשמה');
+      await loadDashboard();
       await onSessionsUpdated();
+    } catch (err) {
+      setSettingsMessage(err instanceof Error ? err.message : 'שגיאה בשמירת ההגדרות');
     } finally {
       setSavingSettings(false);
     }
   };
 
-  const handleExportCsv = async () => {
-    if (!token) return;
-    const res = await fetch('/api/admin/export.csv', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ma-niftach-registrations.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  const handleAddAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    setAdminManageMessage(null);
+    if (!user?.email) return;
+    try {
+      await addAuthorizedAdmin(newAdminEmail, newAdminName, user.email);
+      setNewAdminEmail('');
+      setNewAdminName('');
+      setAdminManageMessage('המנהלת נוספה בהצלחה וכעת יכולה להיכנס עם חשבון Google שלה');
+      await loadDashboard();
+    } catch (err) {
+      setAdminManageMessage(err instanceof Error ? err.message : 'שגיאה בהוספת מנהלת');
+    }
   };
 
-  if (!token) {
+  const handleRemoveAdmin = async (email: string) => {
+    await removeAuthorizedAdmin(email);
+    await loadDashboard();
+  };
+
+  if (!authReady) {
     return (
-      <div className="max-w-md mx-auto bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] shadow-[0_12px_40px_-12px_rgba(15,67,62,0.08)] p-6 sm:p-8 text-right">
-        <div className="flex items-center gap-3 mb-4">
+      <div className="max-w-md mx-auto bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] p-8 text-center text-sm text-[#456863]">
+        בודק הרשאות גישה...
+      </div>
+    );
+  }
+
+  if (!user || !isAuthorized) {
+    return (
+      <div className="max-w-md mx-auto bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] shadow-[0_12px_40px_-12px_rgba(15,67,62,0.08)] p-6 sm:p-8 text-right space-y-5">
+        <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-[#C9DFD7] text-[#0F433E] flex items-center justify-center shrink-0">
             <Lock className="w-5 h-5" />
           </div>
           <div>
             <h2 className="font-display text-xl font-bold text-[#0F433E]">
-              {needsSetup ? 'הגדרת סיסמת ניהול ראשונית' : 'כניסה לניהול ההרשמות'}
+              כניסה לניהול ההרשמות
             </h2>
             <p className="text-sm text-[#456863]">גישה פרטית למנחות — בין לבין</p>
           </div>
         </div>
 
-        <p className="text-sm text-[#456863] leading-relaxed mb-5">
-          {needsSetup
-            ? 'בחרי סיסמה פרטית שתשמש אותך ואת אלסי לצפייה ברשימת הנרשמות, עדכון תשלומים והגדרת תאריכים וקישורי פייבוקס.'
-            : 'הזיני את סיסמת הניהול כדי לצפות ברשימת הנרשמות, לעדכן סטטוס תשלום ולנהל את המפגשים.'}
+        <p className="text-sm text-[#456863] leading-relaxed">
+          הגישה לדשבורד מוגנת ומאושרת אך ורק עבור חשבונות ה־Google של המנחות (דלית ואלסי).
         </p>
 
-        <form onSubmit={handleAuthSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="adminPasscode" className="block text-sm font-semibold text-[#0F433E] mb-1.5">
-              {needsSetup ? 'בחירת סיסמה (4 תווים לפחות)' : 'סיסמת ניהול'}
-            </label>
-            <input
-              id="adminPasscode"
-              type="password"
-              value={passcodeInput}
-              onChange={(e) => setPasscodeInput(e.target.value)}
-              className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[#FAF5E8]/60 border border-[#D9D0BA] text-base text-[#0F433E] focus:outline-none focus:border-[#0F433E] focus:bg-[#FFFDF8]"
-              placeholder="••••••"
-              autoFocus
-            />
-          </div>
-
-          {authError && (
-            <p className="text-sm text-[#B44A34] font-medium" role="alert">
-              {authError}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={authLoading || needsSetup === null}
-            className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#0F433E] hover:bg-[#0B332F] text-white font-display font-bold text-base transition-colors cursor-pointer disabled:opacity-60"
+        {authError && (
+          <div
+            role="alert"
+            className="bg-[#FDF1EE] border border-[#E0634B]/40 text-[#8F3524] rounded-2xl p-3.5 text-sm font-medium space-y-2"
           >
-            {authLoading ? 'מתחבר...' : needsSetup ? 'שמירת סיסמה וכניסה' : 'כניסה לניהול'}
+            <p>{authError}</p>
+            {user && (
+              <p className="text-xs text-[#456863]">
+                מחוברת כעת כ־<span dir="ltr">{user.email}</span>
+              </p>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleGoogleLogin}
+          disabled={authLoading}
+          className="w-full min-h-[50px] px-5 py-3 rounded-2xl bg-white hover:bg-[#FAF5E8] border border-[#D9D0BA] text-[#0F433E] font-display font-bold text-base flex items-center justify-center gap-3 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <svg viewBox="0 0 48 48" className="w-5 h-5 shrink-0" aria-hidden="true">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+          </svg>
+          <span>{authLoading ? 'מתחבר...' : user ? 'החלפת חשבון Google' : 'כניסה עם Google'}</span>
+        </button>
+
+        {user && (
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            className="w-full min-h-[40px] text-xs font-semibold text-[#456863] hover:text-[#0F433E] cursor-pointer"
+          >
+            התנתקות מהחשבון הנוכחי
           </button>
-        </form>
+        )}
 
         <button
           type="button"
           onClick={onBackToForm}
-          className="mt-4 w-full min-h-[44px] text-sm font-semibold text-[#456863] hover:text-[#0F433E] cursor-pointer"
+          className="w-full min-h-[44px] text-sm font-semibold text-[#456863] hover:text-[#0F433E] cursor-pointer"
         >
           חזרה לדף ההרשמה
         </button>
@@ -303,7 +343,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
             ניהול הרשמות — מה נפתח?
           </h2>
           <p className="text-sm text-[#456863]">
-            נתונים מאובטחים בזמן אמת · ללא גישה ציבורית
+            מחוברת כ־<span dir="ltr">{user.email}</span> · גישה פרטית למנהלות
           </p>
         </div>
 
@@ -320,11 +360,19 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
             className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D9D0BA] bg-[#FAF5E8] hover:bg-[#EFE7D3] text-[#0F433E] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Settings className="w-4 h-4" />
-            <span>הגדרות תאריכים ופייבוקס</span>
+            <span>עריכת מפגשים ופייבוקס</span>
           </button>
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={() => setShowAdminAccess((v) => !v)}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D9D0BA] bg-[#FAF5E8] hover:bg-[#EFE7D3] text-[#0F433E] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>הרשאות מנהלות</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadRegistrationsCsv(registrations)}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0F433E] hover:bg-[#0B332F] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-4 h-4" />
@@ -332,7 +380,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
           </button>
           <button
             type="button"
-            onClick={() => loadDashboard(token)}
+            onClick={loadDashboard}
             aria-label="רענון נתונים"
             className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl border border-[#D9D0BA] bg-[#FFFDF8] hover:bg-[#FAF5E8] text-[#0F433E] flex items-center justify-center cursor-pointer"
           >
@@ -340,10 +388,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
           </button>
           <button
             type="button"
-            onClick={() => {
-              setToken(null);
-              onBackToForm();
-            }}
+            onClick={handleSignOut}
             className="min-h-[44px] px-3 py-2 text-sm font-semibold text-[#456863] hover:text-[#0F433E] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -380,16 +425,88 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
         </div>
       </div>
 
-      {/* Session Settings Drawer */}
+      {/* Authorized Co-hosts Management */}
+      {showAdminAccess && (
+        <div className="bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] p-5 sm:p-6 space-y-4">
+          <div>
+            <h3 className="font-display text-lg font-bold text-[#0F433E]">
+              ניהול הרשאות כניסה לדשבורד (דלית ואלסי)
+            </h3>
+            <p className="text-sm text-[#456863]">
+              הוסיפי את כתובת ה־Google (Gmail) של אלסי או של מנחה שותפה כדי שתוכל להיכנס ולנהל את ההרשמות.
+            </p>
+          </div>
+
+          <div className="space-y-2 text-sm">
+            <div className="flex items-center justify-between gap-3 bg-[#FAF5E8]/70 border border-[#E5DEC9] rounded-xl px-4 py-2.5">
+              <div>
+                <span className="font-bold text-[#0F433E]" dir="ltr">{PRIMARY_ADMIN_EMAIL}</span>
+                <span className="text-xs text-[#456863] mr-2">(מנהלת ראשית)</span>
+              </div>
+            </div>
+            {admins.map((adm) => (
+              <div
+                key={adm.email}
+                className="flex items-center justify-between gap-3 bg-[#FAF5E8]/70 border border-[#E5DEC9] rounded-xl px-4 py-2.5"
+              >
+                <div>
+                  <span className="font-bold text-[#0F433E]" dir="ltr">{adm.email}</span>
+                  {adm.name && <span className="text-xs text-[#456863] mr-2">({adm.name})</span>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveAdmin(adm.email)}
+                  className="text-xs font-semibold text-[#B44A34] hover:underline cursor-pointer"
+                >
+                  הסרת הרשאה
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={handleAddAdmin} className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+            <input
+              type="email"
+              dir="ltr"
+              required
+              value={newAdminEmail}
+              onChange={(e) => setNewAdminEmail(e.target.value)}
+              placeholder="elsi@gmail.com"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FAF5E8]/60 border border-[#D9D0BA] text-sm text-[#0F433E] text-left"
+            />
+            <input
+              type="text"
+              value={newAdminName}
+              onChange={(e) => setNewAdminName(e.target.value)}
+              placeholder="שם המנחה (לדוגמה: אלסי)"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FAF5E8]/60 border border-[#D9D0BA] text-sm text-[#0F433E]"
+            />
+            <button
+              type="submit"
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#0F433E] hover:bg-[#0B332F] text-white font-display font-bold text-sm cursor-pointer"
+            >
+              הוספת מנהלת מורשית
+            </button>
+          </form>
+          {adminManageMessage && (
+            <p className="text-sm font-semibold text-[#2A6F63]">{adminManageMessage}</p>
+          )}
+        </div>
+      )}
+
+      {/* Session Settings Drawer (Full Control for Future Game Nights) */}
       {showSettings && (
         <form
           onSubmit={handleSaveSettings}
           className="bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] p-5 sm:p-6 space-y-5"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div>
             <h3 className="font-display text-lg font-bold text-[#0F433E]">
-              הגדרות מפגשים (תאריכים, מכסה וקישורי פייבוקס)
+              עריכת פרטי המפגשים (תאריכים, שעות, מחיר, מכסה וקישור פייבוקס)
             </h3>
+            <p className="text-sm text-[#456863]">
+              כל שינוי שתשמרי כאן יתעדכן מיד בדף ההרשמה הציבורי — ניתן להשתמש במערכת גם לערבי משחק עתידיים.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -402,35 +519,111 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-display font-bold text-base text-[#0F433E]">
-                      {session.title}
+                      {draft.title || session.title}
                     </span>
                     <span className="text-xs text-[#456863] tabular-nums">
                       {session.registeredCount} / {session.quota} רשומות
                     </span>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F433E] mb-1">
-                      תאריך המפגש
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.dateLabel}
-                      onChange={(e) =>
-                        setDraftSessions((p) => ({
-                          ...p,
-                          [session.id]: { ...p[session.id], dateLabel: e.target.value },
-                        }))
-                      }
-                      placeholder="לדוגמה: יום ג׳, 15.12.2026"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#0F433E] mb-1">
-                        מכסה (מקומות)
+                        שם הקבוצה / המפגש
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.title}
+                        onChange={(e) =>
+                          setDraftSessions((p) => ({
+                            ...p,
+                            [session.id]: { ...p[session.id], title: e.target.value },
+                          }))
+                        }
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F433E] mb-1">
+                        תאריך המפגש
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.dateLabel}
+                        onChange={(e) =>
+                          setDraftSessions((p) => ({
+                            ...p,
+                            [session.id]: { ...p[session.id], dateLabel: e.target.value },
+                          }))
+                        }
+                        placeholder="לדוגמה: 26.12.2026"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F433E] mb-1">
+                        שעות המפגש
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.timeLabel}
+                        onChange={(e) =>
+                          setDraftSessions((p) => ({
+                            ...p,
+                            [session.id]: { ...p[session.id], timeLabel: e.target.value },
+                          }))
+                        }
+                        placeholder="19:00 עד 20:15"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F433E] mb-1">
+                        מיקום
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.location}
+                        onChange={(e) =>
+                          setDraftSessions((p) => ({
+                            ...p,
+                            [session.id]: { ...p[session.id], location: e.target.value },
+                          }))
+                        }
+                        placeholder="מרכז קהילתי זאב גלר, כפר סבא"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F433E] mb-1">
+                        מחיר (ש״ח)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={5000}
+                        value={draft.priceNis}
+                        onChange={(e) =>
+                          setDraftSessions((p) => ({
+                            ...p,
+                            [session.id]: {
+                              ...p[session.id],
+                              priceNis: Number(e.target.value) || 0,
+                            },
+                          }))
+                        }
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E] tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F433E] mb-1">
+                        מכסת משתתפות
                       </label>
                       <input
                         type="number"
@@ -449,7 +642,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                         className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E] tabular-nums"
                       />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="col-span-2">
                       <label className="block text-xs font-semibold text-[#0F433E] mb-1">
                         קישור פייבוקס למפגש
                       </label>
@@ -463,7 +656,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                             [session.id]: { ...p[session.id], payboxUrl: e.target.value },
                           }))
                         }
-                        placeholder="https://payboxapp.page.link/..."
+                        placeholder="https://links.payboxapp.com/..."
                         className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E] text-left"
                       />
                     </div>
@@ -606,7 +799,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                         <select
                           value={reg.paymentStatus}
                           onChange={(e) =>
-                            handleUpdateRecord(reg.id, {
+                            handleUpdateRecord(reg, {
                               paymentStatus: e.target.value as PaymentStatus,
                             })
                           }
@@ -625,7 +818,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                           max={10000}
                           value={reg.paidAmount}
                           onChange={(e) =>
-                            handleUpdateRecord(reg.id, {
+                            handleUpdateRecord(reg, {
                               paidAmount: Number(e.target.value) || 0,
                             })
                           }
@@ -637,7 +830,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                         <select
                           value={reg.confirmationSentStatus}
                           onChange={(e) =>
-                            handleUpdateRecord(reg.id, {
+                            handleUpdateRecord(reg, {
                               confirmationSentStatus: e.target.value as ConfirmationSentStatus,
                             })
                           }
@@ -655,7 +848,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                             <button
                               type="button"
                               onClick={() =>
-                                handleUpdateRecord(reg.id, { promoteToRegistered: true })
+                                handleUpdateRecord(reg, { promoteToRegistered: true })
                               }
                               title="העברה לרשומות"
                               className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#C9DFD7] text-[#0F433E] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
@@ -668,7 +861,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => handleDeleteRecord(reg.id)}
+                                onClick={() => handleDeleteRecord(reg)}
                                 className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#E0634B] text-white text-xs font-semibold cursor-pointer"
                               >
                                 אישור
@@ -736,7 +929,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                       <select
                         value={reg.paymentStatus}
                         onChange={(e) =>
-                          handleUpdateRecord(reg.id, {
+                          handleUpdateRecord(reg, {
                             paymentStatus: e.target.value as PaymentStatus,
                           })
                         }
@@ -752,7 +945,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                       <select
                         value={reg.confirmationSentStatus}
                         onChange={(e) =>
-                          handleUpdateRecord(reg.id, {
+                          handleUpdateRecord(reg, {
                             confirmationSentStatus: e.target.value as ConfirmationSentStatus,
                           })
                         }
@@ -774,7 +967,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                         max={10000}
                         value={reg.paidAmount}
                         onChange={(e) =>
-                          handleUpdateRecord(reg.id, {
+                          handleUpdateRecord(reg, {
                             paidAmount: Number(e.target.value) || 0,
                           })
                         }
@@ -785,7 +978,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleDeleteRecord(reg.id)}
+                          onClick={() => handleDeleteRecord(reg)}
                           className="min-h-[38px] px-3 py-1 rounded-lg bg-[#E0634B] text-white text-xs font-semibold cursor-pointer"
                         >
                           מחקי סופית
