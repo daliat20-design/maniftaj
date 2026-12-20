@@ -11,17 +11,23 @@ import {
   ArrowUpRight,
   Users,
   UserPlus,
+  Eye,
+  Copy,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
 import {
   addAuthorizedAdmin,
   checkIsAuthorizedAdmin,
+  COHOST_ADMIN_EMAIL,
   deleteRegistrationRecord,
   downloadRegistrationsCsv,
   fetchAdminDashboard,
+  isPaidPaymentStatus,
+  isUnpaidPaymentStatus,
   PRIMARY_ADMIN_EMAIL,
   removeAuthorizedAdmin,
+  resetRegistrationPageViews,
   saveSessionConfigs,
   updateRegistrationRecord,
 } from '../services/registrationService';
@@ -55,16 +61,23 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  const [copiedAdminLink, setCopiedAdminLink] = useState(false);
+
+  const isInAppBrowser =
+    typeof navigator !== 'undefined' &&
+    /(WhatsApp|FBAN|FBAV|Instagram|Messenger|; wv\))/i.test(navigator.userAgent);
 
   const [sessions, setSessions] = useState<AdminSessionInfo[]>([]);
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
   const [admins, setAdmins] = useState<AdminUserRecord[]>([]);
+  const [pageViews, setPageViews] = useState<number>(0);
+  const [confirmResetViews, setConfirmResetViews] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAdminAccess, setShowAdminAccess] = useState(false);
 
   const [sessionFilter, setSessionFilter] = useState<'all' | SessionId>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'paid_all' | PaymentStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [draftSessions, setDraftSessions] = useState<Record<SessionId, DraftSessionState>>({
@@ -91,6 +104,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
 
   // Co-host management state
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -99,11 +113,13 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
 
   const loadDashboard = useCallback(async () => {
     setLoadingData(true);
+    setDashboardError(null);
     try {
       const data = await fetchAdminDashboard();
       setSessions(data.sessions);
       setRegistrations(data.registrations);
       setAdmins(data.admins);
+      setPageViews(data.pageViews);
 
       const s45 = data.sessions.find((s) => s.id === 'age_45_60');
       const s60 = data.sessions.find((s) => s.id === 'age_60_plus');
@@ -127,6 +143,9 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
           payboxUrl: s60?.payboxUrl ?? '',
         },
       });
+    } catch (err) {
+      console.error('Failed to load organizer dashboard:', err);
+      setDashboardError('אירעה שגיאה בטעינת נתוני הדשבורד. לחצי על רענון כדי לנסות שוב.');
     } finally {
       setLoadingData(false);
     }
@@ -161,14 +180,45 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
       setIsAuthorized(ok);
       if (!ok) {
         setAuthError('לחשבון Google זה אין הרשאת ניהול. הכניסה מיועדת לדלית ולאלסי בלבד.');
-      } else {
-        await loadDashboard();
       }
     } catch (err) {
       console.error('Google Sign-In error:', err);
-      setAuthError('ההתחברות עם Google בוטלה או נכשלה, אנא נסי שוב.');
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+      if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'הדפדפן בנייד חסם את חלון ההתחברות של Google. אפשרי חלונות קופצים בדפדפן (Chrome / Safari) או פתחי את הקישור ישירות בדפדפן ולא מתוך וואטסאפ.'
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthError(
+          `הכתובת הזו (${host}) אינה מאושרת עדיין בהגדרות הכניסה של Firebase. יש להוסיף אותה ב-Authorized domains או להיכנס מהכתובת המשותפת של AI Studio.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(
+          'חלון ההתחברות נסגר לפני סיום הכניסה. אם פתחת את הקישור מתוך וואטסאפ או במצב גלישה בסתר, פתחי אותו ישירות ב-Chrome או ב-Safari ונסי שוב.'
+        );
+      } else if (code === 'auth/operation-not-supported-in-this-environment' || code === 'auth/web-storage-unsupported') {
+        setAuthError(
+          'הדפדפן הנוכחי אינו תומך בהתחברות Google (למשל גלישה בסתר או דפדפן פנימי של אפליקציה). פתחי את הקישור ב-Chrome או ב-Safari רגיל.'
+        );
+      } else {
+        setAuthError(
+          `ההתחברות עם Google נכשלה${code ? ` (${code})` : ''}. נסי לפתוח את הקישור ישירות ב-Chrome או ב-Safari רגיל ולהתחבר שוב.`
+        );
+      }
     } finally {
       setAuthLoading(false);
+    }
+  };
+
+  const handleCopyAdminLink = async () => {
+    try {
+      const url = `${window.location.origin}/?admin=1`;
+      await navigator.clipboard.writeText(url);
+      setCopiedAdminLink(true);
+      setTimeout(() => setCopiedAdminLink(false), 2500);
+    } catch {
+      // Clipboard may be restricted in some in-app browsers
     }
   };
 
@@ -241,6 +291,14 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
     await loadDashboard();
   };
 
+  const handleResetViews = async () => {
+    await resetRegistrationPageViews();
+    setConfirmResetViews(false);
+    setPageViews(0);
+    setActionFeedback('מונה הצפיות אופס');
+    setTimeout(() => setActionFeedback(null), 2000);
+  };
+
   if (!authReady) {
     return (
       <div className="max-w-md mx-auto bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] p-8 text-center text-sm text-[#456863]">
@@ -267,6 +325,23 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
         <p className="text-sm text-[#456863] leading-relaxed">
           הגישה לדשבורד מוגנת ומאושרת אך ורק עבור חשבונות ה־Google של המנחות (דלית ואלסי).
         </p>
+
+        {isInAppBrowser && (
+          <div className="bg-[#FAF5E8] border border-[#E89B25]/50 text-[#0F433E] rounded-2xl p-3.5 text-sm space-y-2.5 leading-relaxed">
+            <p className="font-bold">נראה שהקישור נפתח מתוך וואטסאפ או פייסבוק</p>
+            <p className="text-xs sm:text-sm text-[#27514C]">
+              Google חוסמת התחברות בתוך דפדפן פנימי של אפליקציות. כדי להיכנס מהנייד, לחצי על 3 הנקודות למעלה (או אייקון השיתוף) ובחרי <strong>״פתיחה בדפדפן״</strong> (Chrome או Safari), או העתיקי את הקישור והדביקי אותו בדפדפן:
+            </p>
+            <button
+              type="button"
+              onClick={handleCopyAdminLink}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-xs font-semibold text-[#0F433E] cursor-pointer"
+            >
+              {copiedAdminLink ? <Check className="w-3.5 h-3.5 text-[#2A6F63]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedAdminLink ? 'הקישור הועתק — הדביקי ב-Chrome או Safari' : 'העתקת הקישור לדשבורד'}</span>
+            </button>
+          </div>
+        )}
 
         {authError && (
           <div
@@ -319,13 +394,32 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
   }
 
   const totalRegistered = registrations.filter((r) => r.registrationStatus === 'רשומה').length;
-  const totalPaid = registrations.filter((r) => r.paymentStatus === 'שולם').length;
-  const totalPending = registrations.filter((r) => r.paymentStatus === 'ממתינה לתשלום').length;
+  const totalPaid = registrations.filter((r) => isPaidPaymentStatus(r.paymentStatus)).length;
+  const totalPending = registrations.filter((r) => isUnpaidPaymentStatus(r.paymentStatus)).length;
   const totalWaitlist = registrations.filter((r) => r.registrationStatus === 'רשימת המתנה').length;
+
+  const wednesdaySession = sessions.find((s) => s.id === 'age_45_60');
+  const sundaySession = sessions.find((s) => s.id === 'age_60_plus');
+  const wednesdayRegs = registrations.filter((r) => r.sessionId === 'age_45_60');
+  const sundayRegs = registrations.filter((r) => r.sessionId === 'age_60_plus');
+
+  const wednesdayRegistered = wednesdayRegs.filter((r) => r.registrationStatus === 'רשומה').length;
+  const wednesdayWaitlist = wednesdayRegs.filter((r) => r.registrationStatus === 'רשימת המתנה').length;
+  const wednesdayPaid = wednesdayRegs.filter((r) => isPaidPaymentStatus(r.paymentStatus)).length;
+
+  const sundayRegistered = sundayRegs.filter((r) => r.registrationStatus === 'רשומה').length;
+  const sundayWaitlist = sundayRegs.filter((r) => r.registrationStatus === 'רשימת המתנה').length;
+  const sundayPaid = sundayRegs.filter((r) => isPaidPaymentStatus(r.paymentStatus)).length;
 
   const filteredRegistrations = registrations.filter((r) => {
     if (sessionFilter !== 'all' && r.sessionId !== sessionFilter) return false;
-    if (statusFilter !== 'all' && r.paymentStatus !== statusFilter) return false;
+    if (statusFilter === 'paid_all') {
+      if (!isPaidPaymentStatus(r.paymentStatus)) return false;
+    } else if (statusFilter === 'לא שולם') {
+      if (!isUnpaidPaymentStatus(r.paymentStatus)) return false;
+    } else if (statusFilter !== 'all' && r.paymentStatus !== statusFilter) {
+      return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       const hay = `${r.firstName} ${r.lastName} ${r.phone} ${r.email} ${r.city}`.toLowerCase();
@@ -397,8 +491,56 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
         </div>
       </div>
 
+      {dashboardError && (
+        <div
+          role="alert"
+          className="bg-[#FDF1EE] border border-[#E0634B]/40 text-[#8F3524] rounded-2xl p-4 text-sm font-medium"
+        >
+          {dashboardError}
+        </div>
+      )}
+
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="col-span-2 lg:col-span-1 bg-[#FFFDF8] rounded-2xl border border-[#E5DEC9] p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs sm:text-sm text-[#456863] inline-flex items-center gap-1.5">
+              <Eye className="w-4 h-4 text-[#5C9B8F]" />
+              <span>צפיות בדף</span>
+            </div>
+            {confirmResetViews ? (
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={handleResetViews}
+                  className="font-semibold text-[#B44A34] hover:underline cursor-pointer"
+                >
+                  אישור
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetViews(false)}
+                  className="text-[#456863] hover:underline cursor-pointer"
+                >
+                  ביטול
+                </button>
+              </div>
+            ) : (
+              pageViews > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetViews(true)}
+                  className="text-xs text-[#78938F] hover:text-[#0F433E] hover:underline cursor-pointer"
+                >
+                  איפוס
+                </button>
+              )
+            )}
+          </div>
+          <div className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0F433E] tabular-nums">
+            {pageViews}
+          </div>
+        </div>
         <div className="bg-[#FFFDF8] rounded-2xl border border-[#E5DEC9] p-4">
           <div className="text-xs sm:text-sm text-[#456863]">סה״כ רשומות</div>
           <div className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0F433E] tabular-nums">
@@ -406,13 +548,13 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
           </div>
         </div>
         <div className="bg-[#FFFDF8] rounded-2xl border border-[#E5DEC9] p-4">
-          <div className="text-xs sm:text-sm text-[#456863]">שולמו בפייבוקס</div>
+          <div className="text-xs sm:text-sm text-[#456863]">שולמו</div>
           <div className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#2A6F63] tabular-nums">
             {totalPaid}
           </div>
         </div>
         <div className="bg-[#FFFDF8] rounded-2xl border border-[#E5DEC9] p-4">
-          <div className="text-xs sm:text-sm text-[#456863]">ממתינות לתשלום</div>
+          <div className="text-xs sm:text-sm text-[#456863]">לא שולם</div>
           <div className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#E0634B] tabular-nums">
             {totalPending}
           </div>
@@ -423,6 +565,77 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
             {totalWaitlist}
           </div>
         </div>
+      </div>
+
+      {/* Per-Session Breakdown (Wednesday vs Sunday) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() =>
+            setSessionFilter((prev) => (prev === 'age_45_60' ? 'all' : 'age_45_60'))
+          }
+          className={`text-right rounded-2xl border p-4 sm:p-5 transition-all cursor-pointer flex items-center justify-between gap-4 ${
+            sessionFilter === 'age_45_60'
+              ? 'bg-[#FFFDF8] border-[#0F433E] ring-1 ring-[#0F433E]/20'
+              : 'bg-[#FFFDF8] border-[#E5DEC9] hover:border-[#5C9B8F]'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="font-display text-base sm:text-lg font-bold text-[#0F433E]">
+              {wednesdaySession?.title || 'מפגש יום רביעי'} ·{' '}
+              <span className="font-semibold text-[#456863]">
+                {wednesdaySession?.dateLabel || '23.12.2026'}
+              </span>
+            </div>
+            <div className="text-xs sm:text-sm text-[#456863] flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+              <span>מתוך {wednesdaySession?.quota ?? 30} מקומות</span>
+              <span className="text-[#2A6F63] font-medium">שולמו: {wednesdayPaid}</span>
+              {wednesdayWaitlist > 0 && (
+                <span className="text-[#9A6008] font-medium">המתנה: {wednesdayWaitlist}</span>
+              )}
+            </div>
+          </div>
+          <div className="text-left shrink-0">
+            <div className="font-display text-2xl sm:text-3xl font-bold text-[#0F433E] tabular-nums leading-none">
+              {wednesdayRegistered}
+            </div>
+            <div className="text-xs text-[#456863] mt-1">רשומות</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setSessionFilter((prev) => (prev === 'age_60_plus' ? 'all' : 'age_60_plus'))
+          }
+          className={`text-right rounded-2xl border p-4 sm:p-5 transition-all cursor-pointer flex items-center justify-between gap-4 ${
+            sessionFilter === 'age_60_plus'
+              ? 'bg-[#FFFDF8] border-[#0F433E] ring-1 ring-[#0F433E]/20'
+              : 'bg-[#FFFDF8] border-[#E5DEC9] hover:border-[#5C9B8F]'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="font-display text-base sm:text-lg font-bold text-[#0F433E]">
+              {sundaySession?.title || 'מפגש יום ראשון'} ·{' '}
+              <span className="font-semibold text-[#456863]">
+                {sundaySession?.dateLabel || '27.12.2026'}
+              </span>
+            </div>
+            <div className="text-xs sm:text-sm text-[#456863] flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+              <span>מתוך {sundaySession?.quota ?? 30} מקומות</span>
+              <span className="text-[#2A6F63] font-medium">שולמו: {sundayPaid}</span>
+              {sundayWaitlist > 0 && (
+                <span className="text-[#9A6008] font-medium">המתנה: {sundayWaitlist}</span>
+              )}
+            </div>
+          </div>
+          <div className="text-left shrink-0">
+            <div className="font-display text-2xl sm:text-3xl font-bold text-[#0F433E] tabular-nums leading-none">
+              {sundayRegistered}
+            </div>
+            <div className="text-xs text-[#456863] mt-1">רשומות</div>
+          </div>
+        </button>
       </div>
 
       {/* Authorized Co-hosts Management */}
@@ -441,10 +654,18 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
             <div className="flex items-center justify-between gap-3 bg-[#FAF5E8]/70 border border-[#E5DEC9] rounded-xl px-4 py-2.5">
               <div>
                 <span className="font-bold text-[#0F433E]" dir="ltr">{PRIMARY_ADMIN_EMAIL}</span>
-                <span className="text-xs text-[#456863] mr-2">(מנהלת ראשית)</span>
+                <span className="text-xs text-[#456863] mr-2">(דלית — מנהלת קבועה)</span>
               </div>
             </div>
-            {admins.map((adm) => (
+            <div className="flex items-center justify-between gap-3 bg-[#FAF5E8]/70 border border-[#E5DEC9] rounded-xl px-4 py-2.5">
+              <div>
+                <span className="font-bold text-[#0F433E]" dir="ltr">{COHOST_ADMIN_EMAIL}</span>
+                <span className="text-xs text-[#456863] mr-2">(אלסי — מנהלת קבועה)</span>
+              </div>
+            </div>
+            {admins
+              .filter((adm) => adm.email.toLowerCase() !== COHOST_ADMIN_EMAIL)
+              .map((adm) => (
               <div
                 key={adm.email}
                 className="flex items-center justify-between gap-3 bg-[#FAF5E8]/70 border border-[#E5DEC9] rounded-xl px-4 py-2.5"
@@ -556,7 +777,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                             [session.id]: { ...p[session.id], dateLabel: e.target.value },
                           }))
                         }
-                        placeholder="לדוגמה: 26.12.2026"
+                        placeholder="לדוגמה: 23.12.2026"
                         className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E]"
                       />
                     </div>
@@ -696,7 +917,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                   : 'text-[#456863] hover:text-[#0F433E]'
               }`}
             >
-              כל המפגשים
+              כל המפגשים ({totalRegistered})
             </button>
             <button
               type="button"
@@ -707,7 +928,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                   : 'text-[#456863] hover:text-[#0F433E]'
               }`}
             >
-              גילאי 45 עד 60
+              {wednesdaySession?.title || 'מפגש יום רביעי'} ({wednesdayRegistered})
             </button>
             <button
               type="button"
@@ -718,20 +939,25 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                   : 'text-[#456863] hover:text-[#0F433E]'
               }`}
             >
-              גילאי 60+
+              {sundaySession?.title || 'מפגש יום ראשון'} ({sundayRegistered})
             </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | PaymentStatus)}
-              aria-label="סינון לפי סטטוס תשלום"
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'all' | 'paid_all' | PaymentStatus)
+              }
+              aria-label="סינון לפי סטטוס ואמצעי תשלום"
               className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FAF5E8]/60 border border-[#D9D0BA] text-sm text-[#0F433E]"
             >
               <option value="all">כל הסטטוסים</option>
-              <option value="ממתינה לתשלום">ממתינה לתשלום</option>
-              <option value="שולם">שולם</option>
+              <option value="לא שולם">לא שולם</option>
+              <option value="paid_all">שולם (הכל)</option>
+              <option value="שולם בפייבוקס">שולם בפייבוקס</option>
+              <option value="שולם בביט">שולם בביט</option>
+              <option value="שולם במזומן">שולם במזומן</option>
               <option value="רשימת המתנה">רשימת המתנה</option>
             </select>
 
@@ -783,7 +1009,8 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                           {reg.firstName} {reg.lastName}
                         </div>
                         <div className="text-xs text-[#456863]">
-                          {reg.city} · {reg.howHeard}
+                          {reg.city}
+                          {reg.howHeard ? ` · ${reg.howHeard}` : ''}
                           {reg.updatesConsent ? ' · אישרה עדכונים' : ''}
                         </div>
                       </td>
@@ -797,17 +1024,26 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                       </td>
                       <td className="py-3 px-2">
                         <select
-                          value={reg.paymentStatus}
+                          value={
+                            reg.paymentStatus === 'ממתינה לתשלום'
+                              ? 'לא שולם'
+                              : reg.paymentStatus
+                          }
                           onChange={(e) =>
                             handleUpdateRecord(reg, {
                               paymentStatus: e.target.value as PaymentStatus,
                             })
                           }
-                          aria-label={`סטטוס תשלום עבור ${reg.firstName} ${reg.lastName}`}
+                          aria-label={`אמצעי וסטטוס תשלום עבור ${reg.firstName} ${reg.lastName}`}
                           className="min-h-[38px] px-2.5 py-1 rounded-lg border border-[#D9D0BA] bg-[#FFFDF8] text-xs font-semibold text-[#0F433E]"
                         >
-                          <option value="ממתינה לתשלום">ממתינה לתשלום</option>
-                          <option value="שולם">שולם</option>
+                          <option value="לא שולם">לא שולם</option>
+                          <option value="שולם בפייבוקס">שולם בפייבוקס</option>
+                          <option value="שולם בביט">שולם בביט</option>
+                          <option value="שולם במזומן">שולם במזומן</option>
+                          {reg.paymentStatus === 'שולם' && (
+                            <option value="שולם">שולם (ללא פירוט)</option>
+                          )}
                           <option value="רשימת המתנה">רשימת המתנה</option>
                         </select>
                       </td>
@@ -919,15 +1155,19 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                       {reg.email} · {reg.city}
                     </div>
                     <div className="text-xs text-[#456863]">
-                      מקור הגעה: {reg.howHeard} · עדכונים: {reg.updatesConsent ? 'כן' : 'לא'}
+                      מקור הגעה: {reg.howHeard || 'לא צוין'} · עדכונים: {reg.updatesConsent ? 'כן' : 'לא'}
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#E5DEC9]">
                     <div>
-                      <label className="block text-[11px] text-[#456863] mb-1">סטטוס תשלום</label>
+                      <label className="block text-[11px] text-[#456863] mb-1">סטטוס ואמצעי תשלום</label>
                       <select
-                        value={reg.paymentStatus}
+                        value={
+                          reg.paymentStatus === 'ממתינה לתשלום'
+                            ? 'לא שולם'
+                            : reg.paymentStatus
+                        }
                         onChange={(e) =>
                           handleUpdateRecord(reg, {
                             paymentStatus: e.target.value as PaymentStatus,
@@ -935,8 +1175,13 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                         }
                         className="w-full min-h-[42px] px-2.5 py-1.5 rounded-xl border border-[#D9D0BA] bg-[#FFFDF8] text-xs font-semibold text-[#0F433E]"
                       >
-                        <option value="ממתינה לתשלום">ממתינה לתשלום</option>
-                        <option value="שולם">שולם</option>
+                        <option value="לא שולם">לא שולם</option>
+                        <option value="שולם בפייבוקס">שולם בפייבוקס</option>
+                        <option value="שולם בביט">שולם בביט</option>
+                        <option value="שולם במזומן">שולם במזומן</option>
+                        {reg.paymentStatus === 'שולם' && (
+                          <option value="שולם">שולם (ללא פירוט)</option>
+                        )}
                         <option value="רשימת המתנה">רשימת המתנה</option>
                       </select>
                     </div>

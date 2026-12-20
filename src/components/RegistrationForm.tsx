@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Lock, AlertCircle, Loader2, ArrowLeft, Calendar } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Lock, AlertCircle, Loader2, ArrowLeft, Calendar, Check } from 'lucide-react';
 import {
   HOW_HEARD_OPTIONS,
   type PublicSessionInfo,
@@ -35,7 +35,10 @@ export function RegistrationForm({
   onSuccess,
   onRefreshSessions,
 }: RegistrationFormProps) {
-  const [sessionId, setSessionId] = useState<SessionId | ''>('');
+  const isSingleSession = sessions.length === 1;
+  const [sessionId, setSessionId] = useState<SessionId | ''>(() =>
+    sessions.length === 1 ? sessions[0].id : ''
+  );
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
@@ -48,14 +51,23 @@ export function RegistrationForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
+  useEffect(() => {
+    if (sessions.length === 1 && sessionId !== sessions[0].id) {
+      setSessionId(sessions[0].id);
+      setErrors((prev) => ({ ...prev, sessionId: undefined }));
+    }
+  }, [sessions, sessionId]);
+
+  const selectedSession =
+    sessions.find((s) => s.id === sessionId) ?? (isSingleSession ? sessions[0] : null);
+  const effectiveSessionId = selectedSession?.id ?? sessionId;
   const isSelectedFull = selectedSession?.isFull ?? false;
   const displayPrice = selectedSession?.priceNis ?? sessions[0]?.priceNis ?? 50;
 
   const validate = (): boolean => {
     const next: FieldErrors = {};
-    if (!sessionId) {
-      next.sessionId = 'יש לבחור את המפגש המתאים לך';
+    if (!effectiveSessionId) {
+      next.sessionId = 'יש לבחור את המועד המתאים לך';
     }
     if (!firstName.trim()) {
       next.firstName = 'נא למלא שם פרטי';
@@ -72,9 +84,6 @@ export function RegistrationForm({
     if (!city.trim()) {
       next.city = 'נא למלא יישוב מגורים';
     }
-    if (!howHeard.trim()) {
-      next.howHeard = 'נא לבחור איך שמעת עלינו';
-    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -82,12 +91,12 @@ export function RegistrationForm({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setServerError(null);
-    if (!validate() || !sessionId) return;
+    if (!validate() || !effectiveSessionId) return;
 
     setSubmitting(true);
     try {
       const response = await submitRegistration({
-        sessionId,
+        sessionId: effectiveSessionId,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         phone: phone.trim(),
@@ -123,31 +132,61 @@ export function RegistrationForm({
       noValidate
       className="bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] shadow-[0_12px_40px_-12px_rgba(15,67,62,0.08)] p-5 sm:p-8 space-y-7 text-right"
     >
-      {/* 1. בחירת המפגש */}
+      {/* 1. מועד המפגש */}
       <fieldset className="space-y-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <legend className="font-display text-lg sm:text-xl font-bold text-[#0F433E]">
-            בחירת המפגש <span className="text-[#E0634B]">*</span>
-          </legend>
-          <span className="text-xs text-[#456863]">בחירה אחת בלבד</span>
-        </div>
-
-        {loadingSessions ? (
-          <div className="space-y-3">
-            <div className="h-20 rounded-2xl bg-[#FAF5E8] animate-pulse" />
-            <div className="h-20 rounded-2xl bg-[#FAF5E8] animate-pulse" />
+        {isSingleSession ? (
+          <div className="space-y-1">
+            <legend className="font-display text-lg sm:text-xl font-bold text-[#0F433E]">
+              מועד המפגש
+            </legend>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <legend className="font-display text-lg sm:text-xl font-bold text-[#0F433E]">
+                איזה מועד מתאים לך? <span className="text-[#E0634B]">*</span>
+              </legend>
+              <span className="text-xs text-[#456863]">בחירה אחת בלבד</span>
+            </div>
+            <p className="text-sm sm:text-[15px] text-[#456863]">
+              שני מועדים לבחירה, אותה חוויה. בחרי את המועד הנוח לך.
+            </p>
+          </div>
+        )}
+
+        {loadingSessions ? (
+          <div className="h-16 rounded-2xl bg-[#FAF5E8] animate-pulse" />
+        ) : isSingleSession && selectedSession ? (
+          <div className="rounded-2xl border-2 border-[#E0634B]/80 bg-[#FDF1EC] px-4 py-3.5 min-h-[60px] flex items-center gap-3 shadow-[0_6px_18px_-8px_rgba(224,99,75,0.3)]">
+            <span
+              aria-hidden="true"
+              className="w-9 h-9 rounded-xl bg-[#E0634B] text-white flex items-center justify-center shrink-0"
+            >
+              <Calendar className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="font-display font-bold text-base sm:text-lg text-[#0F433E] tabular-nums">
+                {selectedSession.title.replace(/^מפגש\s+/, '')} | {selectedSession.dateLabel}
+              </div>
+              {selectedSession.isFull && (
+                <div className="text-xs sm:text-sm font-semibold text-[#B44A34] mt-0.5">
+                  המפגש מלא — ניתן להצטרף לרשימת המתנה
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {sessions.map((session) => {
               const selected = sessionId === session.id;
+              const dayLabel = session.title.replace(/^מפגש\s+/, '');
               return (
                 <label
                   key={session.id}
-                  className={`block rounded-2xl border p-4 cursor-pointer transition-all min-h-[72px] ${
+                  className={`block rounded-2xl border-2 px-4 py-3.5 cursor-pointer transition-all min-h-[64px] ${
                     selected
-                      ? 'border-[#E0634B] bg-[#FDF6F3] ring-1 ring-[#E0634B]'
-                      : 'border-[#E5DEC9] bg-[#FAF5E8]/45 hover:border-[#5C9B8F]'
+                      ? 'border-[#E0634B] bg-[#FDF1EC] shadow-[0_6px_18px_-8px_rgba(224,99,75,0.45)]'
+                      : 'border-[#E5DEC9] bg-[#FAF5E8]/55 hover:border-[#5C9B8F] hover:bg-[#FAF5E8]'
                   }`}
                 >
                   <input
@@ -162,29 +201,35 @@ export function RegistrationForm({
                     }}
                     className="sr-only"
                   />
-                  <div className="flex items-start gap-3">
-                    <span
-                      aria-hidden="true"
-                      className={`mt-1 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                        selected ? 'border-[#E0634B] bg-[#E0634B]' : 'border-[#78938F] bg-white'
-                      }`}
-                    >
-                      {selected && <span className="w-2 h-2 rounded-full bg-white" />}
-                    </span>
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="font-display font-bold text-base sm:text-lg text-[#0F433E]">
-                        {session.title}
-                      </div>
-                      <div className="flex items-center gap-2 text-base font-bold text-[#0F433E] tabular-nums">
-                        <Calendar className="w-4 h-4 text-[#E0634B] shrink-0" />
-                        <span>תאריך המפגש: {session.dateLabel}</span>
-                      </div>
-                      {session.isFull && (
-                        <div className="text-sm font-semibold text-[#B44A34]">
-                          המפגש מלא — ניתן להצטרף לרשימת המתנה
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                          selected ? 'border-[#E0634B] bg-[#E0634B]' : 'border-[#78938F] bg-white'
+                        }`}
+                      >
+                        {selected && <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-display font-bold text-base sm:text-[17px] text-[#0F433E] tabular-nums">
+                          <Calendar className="w-4 h-4 text-[#E0634B] shrink-0" />
+                          <span>
+                            {dayLabel} | {session.dateLabel}
+                          </span>
                         </div>
-                      )}
+                        {session.isFull && (
+                          <div className="text-xs sm:text-sm font-semibold text-[#B44A34] mt-1">
+                            המפגש מלא — ניתן להצטרף לרשימת המתנה
+                          </div>
+                        )}
+                      </div>
                     </div>
+                    {selected && (
+                      <span className="text-xs font-bold text-[#B44A34] shrink-0">
+                        נבחר
+                      </span>
+                    )}
                   </div>
                 </label>
               );
@@ -343,20 +388,17 @@ export function RegistrationForm({
 
           <div>
             <label htmlFor="howHeard" className="block text-sm font-semibold text-[#0F433E] mb-1.5">
-              איך שמעת עלינו? <span className="text-[#E0634B]">*</span>
+              איך שמעת עלינו? <span className="text-xs font-normal text-[#456863]">(רשות)</span>
             </label>
             <select
               id="howHeard"
               name="howHeard"
-              required
               value={howHeard}
               onChange={(e) => {
                 setHowHeard(e.target.value);
                 if (errors.howHeard) setErrors((p) => ({ ...p, howHeard: undefined }));
               }}
-              className={`${inputBase} cursor-pointer ${
-                errors.howHeard ? 'border-[#E0634B]' : 'border-[#D9D0BA] focus:border-[#0F433E]'
-              }`}
+              className={`${inputBase} cursor-pointer border-[#D9D0BA] focus:border-[#0F433E]`}
             >
               <option value="">בחרי אפשרות...</option>
               {HOW_HEARD_OPTIONS.map((opt) => (
@@ -365,9 +407,6 @@ export function RegistrationForm({
                 </option>
               ))}
             </select>
-            {errors.howHeard && (
-              <p className="mt-1 text-xs text-[#B44A34] font-medium">{errors.howHeard}</p>
-            )}
           </div>
         </div>
       </div>
@@ -406,27 +445,22 @@ export function RegistrationForm({
       )}
 
       {/* 4. מעבר לתשלום */}
-      <div className="pt-2 border-t border-[#E5DEC9] space-y-4">
-        {isSelectedFull ? (
+      <div className="pt-2 border-t border-[#E5DEC9] space-y-3">
+        {isSelectedFull && (
           <div className="space-y-1 text-sm sm:text-base text-[#0F433E]">
             <p className="font-semibold text-[#B44A34]">
-              המפגש שנבחר מלא כרגע — הרשמה לרשימת המתנה ללא תשלום.
+              המפגש מלא כרגע — הרשמה לרשימת המתנה ללא תשלום.
             </p>
             <p className="text-[#456863]">
-              במידה ויתפנה מקום, דלית ואלסי יצרו איתך קשר להסדרת התשלום בפייבוקס ({displayPrice} ש״ח).
+              במידה ויתפנה מקום, דלית ואלסי יצרו איתך קשר להסדרת התשלום בפייבוקס או בביט ({displayPrice} ש&quot;ח).
             </p>
-          </div>
-        ) : (
-          <div className="space-y-1 text-sm sm:text-base text-[#0F433E]">
-            <p className="font-semibold tabular-nums">עלות ההשתתפות: {displayPrice} ש״ח.</p>
-            <p className="text-[#456863]">ההרשמה תושלם לאחר קבלת התשלום בפייבוקס.</p>
           </div>
         )}
 
         <button
           type="submit"
           disabled={submitting || loadingSessions}
-          className={`w-full min-h-[54px] px-6 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg text-white flex items-center justify-center gap-2.5 shadow-md transition-all active:scale-[0.99] disabled:opacity-60 cursor-pointer ${
+          className={`w-full min-h-[56px] px-6 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg text-white flex items-center justify-center gap-2.5 shadow-md transition-all active:scale-[0.99] disabled:opacity-60 cursor-pointer ${
             isSelectedFull
               ? 'bg-[#0F433E] hover:bg-[#0B332F] shadow-[#0F433E]/15'
               : 'bg-[#E0634B] hover:bg-[#CC523B] shadow-[#E0634B]/20'
@@ -439,13 +473,21 @@ export function RegistrationForm({
             </>
           ) : (
             <>
-              <span>
-                {isSelectedFull ? 'הצטרפות לרשימת המתנה' : 'מעבר לתשלום בפייבוקס'}
+              <span className="tabular-nums">
+                {isSelectedFull
+                  ? 'הצטרפות לרשימת המתנה'
+                  : `שרייני את מקומך | ${displayPrice} ש"ח`}
               </span>
               <ArrowLeft className="w-5 h-5 shrink-0" />
             </>
           )}
         </button>
+
+        {!isSelectedFull && (
+          <p className="text-xs sm:text-sm text-[#456863] text-center leading-relaxed">
+            התשלום מתבצע באמצעות פייבוקס או ביט. מקומך יובטח לאחר קבלת התשלום.
+          </p>
+        )}
       </div>
     </form>
   );

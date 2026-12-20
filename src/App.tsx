@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Calendar, Clock, MapPin, Coins, Sparkles, Image as ImageIcon, X } from 'lucide-react';
+import { Clock, MapPin, Coins, Sparkles, Image as ImageIcon, X } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './firebase';
 import {
   BotanicalBackdrop,
   BrandCrest,
@@ -10,7 +12,11 @@ import {
 import { RegistrationForm } from './components/RegistrationForm';
 import { ConfirmationCard } from './components/ConfirmationCard';
 import { OrganizerPanel } from './components/OrganizerPanel';
-import { fetchPublicSessions } from './services/registrationService';
+import {
+  checkIsAuthorizedAdmin,
+  fetchPublicSessions,
+  recordRegistrationPageView,
+} from './services/registrationService';
 import type { PublicSessionInfo, RegisterResponse } from './types';
 
 type AppView = 'register' | 'organizer';
@@ -42,6 +48,47 @@ export default function App() {
   useEffect(() => {
     fetchSessions();
   }, [fetchSessions]);
+
+  useEffect(() => {
+    if (view !== 'register') return;
+    if (typeof window === 'undefined') return;
+    if (window.location.search.includes('admin')) return;
+
+    const VISIT_KEY = 'ma_niftach_visit_counted';
+    try {
+      if (window.sessionStorage.getItem(VISIT_KEY) === '1') return;
+    } catch {
+      // sessionStorage may be unavailable in strict private browsing
+    }
+
+    let handled = false;
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      if (handled) return;
+      handled = true;
+      unsub();
+
+      if (currentUser) {
+        const isAdminUser = await checkIsAuthorizedAdmin(currentUser);
+        if (isAdminUser) return;
+      }
+
+      try {
+        window.sessionStorage.setItem(VISIT_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      void recordRegistrationPageView();
+    });
+
+    return () => {
+      handled = true;
+      unsub();
+    };
+  }, [view]);
+
+  const sundaySession = sessions.find((s) => s.id === 'age_60_plus');
+  const formSessions = sundaySession ? [sundaySession] : [];
+  const detailSession = sundaySession ?? sessions[0];
 
   return (
     <div dir="rtl" className="min-h-screen relative flex flex-col bg-[#FAF5E8] text-[#0F433E]">
@@ -94,28 +141,28 @@ export default function App() {
             onSessionsUpdated={fetchSessions}
           />
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
             {/* Invitation & Event Details Column */}
-            <section className="lg:col-span-5 space-y-5 text-right">
-              {/* Brand Emblem + Butterfly Accent */}
+            <section className="lg:col-span-5 space-y-4 sm:space-y-5 text-right">
+              {/* Brand Emblem + Butterfly Accent (compact on mobile) */}
               <div className="flex items-center justify-between gap-3">
-                <BrandCrest className="w-20 h-20 sm:w-24 sm:h-24" />
-                <FlyerButterflyAccent className="w-28 sm:w-32 h-auto shrink-0" />
+                <BrandCrest className="w-16 h-16 sm:w-20 sm:h-20" />
+                <FlyerButterflyAccent className="w-24 sm:w-28 h-auto shrink-0" />
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {/* Main Headline matching poster typography */}
                 <div className="inline-block">
                   <h1
                     className="font-display font-extrabold text-[#0F433E] leading-none tracking-tight"
-                    style={{ fontSize: 'clamp(2.7rem, 6.5vw, 3.85rem)', textWrap: 'balance' }}
+                    style={{ fontSize: 'clamp(2.5rem, 6.2vw, 3.7rem)', textWrap: 'balance' }}
                   >
                     מה נפתח<span className="text-[#E0634B]">?</span>
                   </h1>
                   {/* Golden brush underline */}
                   <svg
                     viewBox="0 0 220 14"
-                    className="w-48 sm:w-60 h-3 mt-1.5"
+                    className="w-44 sm:w-56 h-3 mt-1"
                     aria-hidden="true"
                   >
                     <path
@@ -136,19 +183,31 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Welcome Copy */}
-              <div className="space-y-2 text-[#0F433E] text-base sm:text-lg leading-relaxed max-w-prose">
-                <p className="font-bold">שמחות שבחרת להצטרף אלינו!</p>
-                <p className="text-[#27514C]">
-                  בחרי את המפגש המתאים לך, מלאי את פרטייך והמשיכי לתשלום להבטחת מקומך.
+              {/* Updated Inviting Hero Copy */}
+              <div className="space-y-2.5 text-[#0F433E] text-[15px] sm:text-base leading-relaxed max-w-prose">
+                <p className="font-semibold text-[#0F433E]">
+                  מתי בפעם האחרונה ישבת סביב שולחן משחק וגילית משהו חדש על עצמך או על מי שיושבת מולך?
                 </p>
+                <p className="text-[#27514C]">
+                  יצרנו משחק מקורי שמאפשר לנו להכיר, לשתף, לגלות, ללמוד זו מזו ובעיקר ליהנות. נשחק בקבוצות קטנות, עם שאלות מפתיעות, שיחות מעניינות והרבה מקום לצחוק.
+                </p>
+                <p className="text-[#27514C]">
+                  אפשר להגיע לבד או עם חברה. לא צריך להכיר מראש ולא צריך שום ניסיון.
+                </p>
+                <p className="font-display font-bold text-[#0F433E] pt-0.5 border-r-3 border-[#E89B25] pr-3">
+                  אז מה אומרת? נגלגל קובייה ונראה מה נפתח?
+                </p>
+                <div className="pt-1 space-y-0.5 text-sm sm:text-[15px] text-[#27514C]">
+                  <p className="font-semibold text-[#0F433E]">המפגש מיועד לנשים בגילאי 60+.</p>
+                  <p>מספר המקומות מוגבל כדי לשמור על חוויית משחק בקבוצות קטנות.</p>
+                </div>
               </div>
 
               {/* Flyer-inspired Golden & Heart Divider */}
               <HeartDivider />
 
-              {/* Event Details Block */}
-              <div className="bg-[#FFFDF8]/92 rounded-2xl border border-[#E5DEC9] p-5 space-y-3.5 shadow-[0_6px_24px_-10px_rgba(15,67,62,0.06)]">
+              {/* Compact Event Details Block (Single Source, No Duplicate Dates) */}
+              <div className="bg-[#FFFDF8]/95 rounded-2xl border border-[#E5DEC9] p-4 sm:p-5 space-y-3 shadow-[0_6px_24px_-10px_rgba(15,67,62,0.06)]">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display font-bold text-base text-[#0F433E]">
                     פרטי המפגש
@@ -156,76 +215,72 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowFlyerModal(true)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#456863] hover:text-[#E0634B] transition-colors min-h-[36px] px-2 rounded-lg hover:bg-[#FAF5E8] cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#0F433E] hover:text-[#E0634B] transition-colors min-h-[38px] px-2.5 rounded-lg bg-[#FAF5E8] hover:bg-[#EFE7D3] cursor-pointer whitespace-nowrap"
                   >
-                    <ImageIcon className="w-3.5 h-3.5" />
+                    <ImageIcon className="w-4 h-4 text-[#E0634B]" />
                     <span>להזמנה המלאה</span>
                   </button>
                 </div>
 
                 <dl className="divide-y divide-[#E5DEC9]/80 text-sm sm:text-base">
-                  <div className="py-2.5 flex items-center gap-3">
+                  <div className="py-2 flex items-center gap-2.5">
                     <MapPin className="w-4 h-4 text-[#E0634B] shrink-0" />
-                    <dt className="sr-only">מיקום</dt>
-                    <dd className="font-medium text-[#0F433E]">
-                      {sessions[0]?.location || 'מרכז קהילתי זאב גלר, כפר סבא'}
+                    <dt className="text-[#456863] shrink-0">מיקום:</dt>
+                    <dd className="font-semibold text-[#0F433E]">
+                      {detailSession?.location || 'מרכז קהילתי זאב גלר, כפר סבא'}
                     </dd>
                   </div>
 
-                  <div className="py-2.5 flex items-center gap-3">
+                  <div className="py-2 flex items-center gap-2.5">
                     <Clock className="w-4 h-4 text-[#5C9B8F] shrink-0" />
-                    <dt className="text-[#456863]">שעות:</dt>
-                    <dd className="font-semibold text-[#0F433E] tabular-nums">
-                      {sessions.length > 1 && sessions[0].timeLabel !== sessions[1].timeLabel
-                        ? `${sessions[0].timeLabel} / ${sessions[1].timeLabel}`
-                        : sessions[0]?.timeLabel || '19:00 עד 20:15'}
+                    <dt className="text-[#456863] shrink-0">שעות:</dt>
+                    <dd className="font-semibold text-[#0F433E] tabular-nums" dir="ltr">
+                      {(detailSession?.timeLabel || '19:00-20:15').replace(/\s*עד\s*/g, '-')}
                     </dd>
                   </div>
 
-                  <div className="py-2.5 flex items-center gap-3">
+                  <div className="py-2 flex items-center gap-2.5">
                     <Coins className="w-4 h-4 text-[#E89B25] shrink-0" />
-                    <dt className="text-[#456863]">עלות השתתפות:</dt>
+                    <dt className="text-[#456863] shrink-0">עלות השתתפות:</dt>
                     <dd className="font-bold text-[#0F433E] tabular-nums">
-                      {sessions.length > 1 && sessions[0].priceNis !== sessions[1].priceNis
-                        ? `${sessions[0].priceNis} / ${sessions[1].priceNis} ש״ח`
-                        : `${sessions[0]?.priceNis ?? 50} ש״ח`}
+                      {detailSession?.priceNis ?? 50} ש&quot;ח
                     </dd>
                   </div>
-
-                  {sessions.length > 0 && (
-                    <div className="pt-3 flex items-start gap-3">
-                      <Calendar className="w-4 h-4 text-[#E0634B] shrink-0 mt-1" />
-                      <div className="flex-1 space-y-2">
-                        <div className="text-xs font-semibold text-[#456863]">מועדי המפגשים:</div>
-                        <div className="space-y-1.5">
-                          {sessions.map((s) => (
-                            <div
-                              key={s.id}
-                              className="flex flex-wrap items-baseline justify-between gap-2 text-sm sm:text-base"
-                            >
-                              <span className="font-semibold text-[#0F433E]">{s.title}</span>
-                              <span className="font-display font-bold text-[#0F433E] tabular-nums">
-                                {s.dateLabel}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </dl>
 
-                <div className="pt-3 border-t border-[#E5DEC9]/80 text-sm text-[#456863]">
-                  בהנחיית <strong className="text-[#0F433E]">דלית כורה ואלסי זיסלמן</strong> · בין לבין | מרחבים לנשים
+                <div className="pt-2.5 border-t border-[#E5DEC9]/80 text-sm text-[#27514C] space-y-0.5">
+                  <p>
+                    בהנחיית <strong className="text-[#0F433E]">דלית כורה ואלסי זיסלמן</strong>
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#456863] font-medium">
+                    בין לבין | מרחבים לנשים
+                  </p>
                 </div>
               </div>
+            </section>
 
-              {/* Game Motif (Dice & Fanned Heart Cards from Flyer) */}
-              <div className="flex items-center justify-between gap-4 pt-1 bg-[#FAF5E8]/60 rounded-2xl px-4 py-3 border border-[#E5DEC9]/70">
-                <GameMotifIllustration className="w-44 sm:w-56 shrink-0" />
-                <div className="text-xs sm:text-sm text-[#456863] leading-relaxed">
+            {/* Registration Form / Confirmation Column */}
+            <section className="lg:col-span-7 space-y-5">
+              {confirmation ? (
+                <ConfirmationCard
+                  result={confirmation}
+                  onReset={() => setConfirmation(null)}
+                />
+              ) : (
+                <RegistrationForm
+                  sessions={formSessions}
+                  loadingSessions={loadingSessions}
+                  onSuccess={(res) => setConfirmation(res)}
+                  onRefreshSessions={fetchSessions}
+                />
+              )}
+
+              {/* Signature Game Motif at the Bottom of the Form */}
+              <div className="flex items-center justify-between gap-4 bg-[#FFFDF8]/85 rounded-2xl px-4 sm:px-6 py-3.5 border border-[#E5DEC9]/90 shadow-[0_6px_20px_-10px_rgba(15,67,62,0.06)]">
+                <GameMotifIllustration className="w-40 sm:w-52 shrink-0" />
+                <div className="text-sm sm:text-base text-[#0F433E] leading-relaxed text-right">
                   <Sparkles className="w-4 h-4 text-[#E89B25] mb-1" />
-                  <p className="font-display font-semibold text-[#0F433E]">
+                  <p className="font-display font-bold text-[#0F433E]">
                     מגלגלות קובייה,
                     <br />
                     פותחות שיחה,
@@ -234,23 +289,6 @@ export default function App() {
                   </p>
                 </div>
               </div>
-            </section>
-
-            {/* Registration Form / Confirmation Column */}
-            <section className="lg:col-span-7">
-              {confirmation ? (
-                <ConfirmationCard
-                  result={confirmation}
-                  onReset={() => setConfirmation(null)}
-                />
-              ) : (
-                <RegistrationForm
-                  sessions={sessions}
-                  loadingSessions={loadingSessions}
-                  onSuccess={(res) => setConfirmation(res)}
-                  onRefreshSessions={fetchSessions}
-                />
-              )}
             </section>
           </div>
         )}

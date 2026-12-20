@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   orderBy,
   query,
   runTransaction,
@@ -27,13 +28,14 @@ import {
 } from '../types';
 
 export const PRIMARY_ADMIN_EMAIL = 'daliat20@gmail.com';
+export const COHOST_ADMIN_EMAIL = 'elsiesissmwm@gmail.com';
 const SESSION_IDS: SessionId[] = ['age_45_60', 'age_60_plus'];
 
 export const DEFAULT_SESSIONS: Record<SessionId, Omit<PublicSessionInfo, 'remainingSpots' | 'isFull'>> = {
   age_45_60: {
     id: 'age_45_60',
-    title: 'נשים בגילאי 45 עד 60',
-    dateLabel: '26.12.2026',
+    title: 'מפגש יום רביעי',
+    dateLabel: '23.12.2026',
     timeLabel: '19:00 עד 20:15',
     location: 'מרכז קהילתי זאב גלר, כפר סבא',
     priceNis: 50,
@@ -44,8 +46,8 @@ export const DEFAULT_SESSIONS: Record<SessionId, Omit<PublicSessionInfo, 'remain
   },
   age_60_plus: {
     id: 'age_60_plus',
-    title: 'נשים בגילאי 60+',
-    dateLabel: '23.12.2027',
+    title: 'מפגש יום ראשון',
+    dateLabel: '27.12.2026',
     timeLabel: '19:00 עד 20:15',
     location: 'מרכז קהילתי זאב גלר, כפר סבא',
     priceNis: 50,
@@ -110,20 +112,46 @@ function mapSessionDoc(id: SessionId, data: Record<string, unknown>): PublicSess
 
 export async function ensureSessionDocument(id: SessionId): Promise<PublicSessionInfo> {
   const ref = doc(db, 'sessions', id);
+  let snap;
   try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const data = snap.data();
-      if (id === 'age_45_60' && data.dateLabel === '16.01.2027') {
+    snap = await getDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `sessions/${id}`);
+  }
+
+  if (snap.exists()) {
+    const data = snap.data();
+    const needsMigration =
+      (id === 'age_45_60' && data.title === 'נשים בגילאי 45 עד 60') ||
+      (id === 'age_60_plus' && (data.title === 'נשים בגילאי 60+' || data.title === 'מפגש יום שני'));
+
+    if (needsMigration) {
+      const def = DEFAULT_SESSIONS[id];
+      try {
         await updateDoc(ref, {
-          dateLabel: '26.12.2026',
+          title: def.title,
+          dateLabel: def.dateLabel,
           updatedAt: serverTimestamp(),
         });
-        return mapSessionDoc(id, { ...data, dateLabel: '26.12.2026' });
+        return mapSessionDoc(id, { ...data, title: def.title, dateLabel: def.dateLabel });
+      } catch (error) {
+        try {
+          const retrySnap = await getDoc(ref);
+          if (retrySnap.exists()) {
+            return mapSessionDoc(id, retrySnap.data());
+          }
+        } catch {
+          // Fall through to original error handler
+        }
+        handleFirestoreError(error, OperationType.UPDATE, `sessions/${id}`);
       }
-      return mapSessionDoc(id, data);
     }
-    const def = DEFAULT_SESSIONS[id];
+
+    return mapSessionDoc(id, data);
+  }
+
+  const def = DEFAULT_SESSIONS[id];
+  try {
     await setDoc(ref, {
       ...def,
       updatedAt: serverTimestamp(),
@@ -134,7 +162,15 @@ export async function ensureSessionDocument(id: SessionId): Promise<PublicSessio
       isFull: false,
     };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `sessions/${id}`);
+    try {
+      const retrySnap = await getDoc(ref);
+      if (retrySnap.exists()) {
+        return mapSessionDoc(id, retrySnap.data());
+      }
+    } catch {
+      // Fall through to original error handler
+    }
+    handleFirestoreError(error, OperationType.CREATE, `sessions/${id}`);
   }
 }
 
@@ -184,8 +220,8 @@ export async function submitRegistration(payload: RegisterPayload): Promise<Regi
   if (!city) {
     throw new RegistrationDomainError('VALIDATION', 'יש להזין יישוב מגורים');
   }
-  if (!(HOW_HEARD_OPTIONS as readonly string[]).includes(howHeard)) {
-    throw new RegistrationDomainError('VALIDATION', 'יש לבחור איך שמעת עלינו');
+  if (howHeard && !(HOW_HEARD_OPTIONS as readonly string[]).includes(howHeard)) {
+    throw new RegistrationDomainError('VALIDATION', 'יש לבחור אפשרות תקינה בשדה איך שמעת עלינו');
   }
 
   await ensureSessionDocument(sessionId);
@@ -221,7 +257,7 @@ export async function submitRegistration(payload: RegisterPayload): Promise<Regi
       }
 
       const registrationStatus = isFull ? 'רשימת המתנה' : 'רשומה';
-      const paymentStatus = isFull ? 'רשימת המתנה' : 'ממתינה לתשלום';
+      const paymentStatus = isFull ? 'רשימת המתנה' : 'לא שולם';
 
       tx.set(regRef, {
         sessionId,
@@ -288,7 +324,7 @@ export async function checkIsAuthorizedAdmin(user: User | null): Promise<boolean
     return false;
   }
   const emailLower = user.email.toLowerCase();
-  if (emailLower === PRIMARY_ADMIN_EMAIL) {
+  if (emailLower === PRIMARY_ADMIN_EMAIL || emailLower === COHOST_ADMIN_EMAIL) {
     return true;
   }
   try {
@@ -299,10 +335,42 @@ export async function checkIsAuthorizedAdmin(user: User | null): Promise<boolean
   }
 }
 
+export async function recordRegistrationPageView(): Promise<void> {
+  const ref = doc(db, 'site_stats', 'registration_page');
+  try {
+    await updateDoc(ref, {
+      views: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    try {
+      await setDoc(ref, {
+        views: 1,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Do not interrupt public registration UX if view tracking fails
+    }
+  }
+}
+
+export async function resetRegistrationPageViews(): Promise<void> {
+  const ref = doc(db, 'site_stats', 'registration_page');
+  try {
+    await setDoc(ref, {
+      views: 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'site_stats/registration_page');
+  }
+}
+
 export async function fetchAdminDashboard(): Promise<{
   sessions: PublicSessionInfo[];
   registrations: RegistrationRecord[];
   admins: AdminUserRecord[];
+  pageViews: number;
 }> {
   const sessions = await fetchPublicSessions();
 
@@ -353,7 +421,31 @@ export async function fetchAdminDashboard(): Promise<{
     handleFirestoreError(error, OperationType.LIST, 'admins');
   }
 
-  return { sessions, registrations, admins };
+  let pageViews = 0;
+  try {
+    const statsSnap = await getDoc(doc(db, 'site_stats', 'registration_page'));
+    if (statsSnap.exists()) {
+      const val = statsSnap.data().views;
+      pageViews = typeof val === 'number' && Number.isFinite(val) ? val : 0;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'site_stats/registration_page');
+  }
+
+  return { sessions, registrations, admins, pageViews };
+}
+
+export function isPaidPaymentStatus(status: PaymentStatus): boolean {
+  return (
+    status === 'שולם בפייבוקס' ||
+    status === 'שולם בביט' ||
+    status === 'שולם במזומן' ||
+    status === 'שולם'
+  );
+}
+
+export function isUnpaidPaymentStatus(status: PaymentStatus): boolean {
+  return status === 'לא שולם' || status === 'ממתינה לתשלום';
 }
 
 export async function updateRegistrationRecord(
@@ -379,7 +471,7 @@ export async function updateRegistrationRecord(
 
         tx.update(regRef, {
           registrationStatus: 'רשומה',
-          paymentStatus: reg.paymentStatus === 'רשימת המתנה' ? 'ממתינה לתשלום' : reg.paymentStatus,
+          paymentStatus: reg.paymentStatus === 'רשימת המתנה' ? 'לא שולם' : reg.paymentStatus,
         });
         tx.update(sessionRef, {
           registeredCount: regCount + 1,
@@ -393,10 +485,14 @@ export async function updateRegistrationRecord(
     const updates: Record<string, unknown> = {};
     if (patch.paymentStatus !== undefined) {
       updates.paymentStatus = patch.paymentStatus;
-      if (patch.paymentStatus === 'שולם' && patch.paidAmount === undefined && reg.paidAmount === 0) {
+      if (
+        isPaidPaymentStatus(patch.paymentStatus) &&
+        patch.paidAmount === undefined &&
+        reg.paidAmount === 0
+      ) {
         updates.paidAmount = sessionPriceNis;
       }
-      if (patch.paymentStatus === 'ממתינה לתשלום' && patch.paidAmount === undefined) {
+      if (isUnpaidPaymentStatus(patch.paymentStatus) && patch.paidAmount === undefined) {
         updates.paidAmount = 0;
       }
     }
@@ -502,8 +598,8 @@ export async function addAuthorizedAdmin(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 150) {
     throw new Error('יש להזין כתובת מייל תקינה של Google');
   }
-  if (email === PRIMARY_ADMIN_EMAIL) {
-    throw new Error('כתובת זו כבר מוגדרת כמנהלת ראשית');
+  if (email === PRIMARY_ADMIN_EMAIL || email === COHOST_ADMIN_EMAIL) {
+    throw new Error('כתובת זו כבר מוגדרת כמנהלת מורשית קבועה');
   }
 
   try {
@@ -520,7 +616,7 @@ export async function addAuthorizedAdmin(
 
 export async function removeAuthorizedAdmin(email: string): Promise<void> {
   const lower = email.toLowerCase();
-  if (lower === PRIMARY_ADMIN_EMAIL) return;
+  if (lower === PRIMARY_ADMIN_EMAIL || lower === COHOST_ADMIN_EMAIL) return;
   try {
     await deleteDoc(doc(db, 'admins', lower));
   } catch (error) {

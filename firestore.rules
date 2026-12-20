@@ -26,7 +26,7 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedEmail() && request.auth.token.email.lower() == 'daliat20@gmail.com';
+      return isVerifiedEmail() && request.auth.token.email.lower() in ['daliat20@gmail.com', 'elsiesissmwm@gmail.com'];
     }
 
     function isAddedAdmin() {
@@ -101,6 +101,7 @@ service cloud.firestore {
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 150 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')
         && data.city is string && data.city.size() >= 1 && data.city.size() <= 100
         && data.howHeard in [
+          '',
           'דרך המרכז הקהילתי',
           'קבוצת ווטסאפ',
           'פייסבוק',
@@ -110,7 +111,15 @@ service cloud.firestore {
         ]
         && data.updatesConsent is bool
         && data.registrationStatus in ['רשומה', 'רשימת המתנה']
-        && data.paymentStatus in ['ממתינה לתשלום', 'שולם', 'רשימת המתנה']
+        && data.paymentStatus in [
+          'לא שולם',
+          'שולם בפייבוקס',
+          'שולם בביט',
+          'שולם במזומן',
+          'ממתינה לתשלום',
+          'שולם',
+          'רשימת המתנה'
+        ]
         && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000
         && data.confirmationSentStatus in ['טרם נשלח', 'נשלח בוואטסאפ', 'נשלח במייל']
         && data.createdAt is timestamp;
@@ -130,6 +139,13 @@ service cloud.firestore {
         && (!('name' in data) || (data.name is string && data.name.size() <= 80))
         && data.addedBy is string && data.addedBy.size() >= 5 && data.addedBy.size() <= 150
         && data.createdAt is timestamp;
+    }
+
+    function isValidSiteStats(data) {
+      return data.keys().hasAll(['views', 'updatedAt'])
+        && data.keys().hasOnly(['views', 'updatedAt'])
+        && data.views is int && data.views >= 0 && data.views <= 100000000
+        && data.updatedAt is timestamp;
     }
 
     function isPublicRegistrationCounterIncrement(sessionId) {
@@ -173,8 +189,8 @@ service cloud.firestore {
             && incoming().timeLabel == '19:00 עד 20:15'
             && incoming().location == 'מרכז קהילתי זאב גלר, כפר סבא'
             && (
-              (sessionId == 'age_45_60' && incoming().title == 'נשים בגילאי 45 עד 60' && incoming().dateLabel == '26.12.2026')
-              || (sessionId == 'age_60_plus' && incoming().title == 'נשים בגילאי 60+' && incoming().dateLabel == '23.12.2027')
+              (sessionId == 'age_45_60' && incoming().title == 'מפגש יום רביעי' && incoming().dateLabel == '23.12.2026')
+              || (sessionId == 'age_60_plus' && incoming().title == 'מפגש יום ראשון' && incoming().dateLabel == '27.12.2026')
             )
             && incoming().payboxUrl == 'https://links.payboxapp.com/BgygqM82s8b'
           )
@@ -187,9 +203,17 @@ service cloud.firestore {
           isAdmin()
           || (
             sessionId == 'age_45_60'
-            && existing().dateLabel == '16.01.2027'
-            && incoming().dateLabel == '26.12.2026'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['dateLabel', 'updatedAt'])
+            && existing().title == 'נשים בגילאי 45 עד 60'
+            && incoming().title == 'מפגש יום רביעי'
+            && incoming().dateLabel == '23.12.2026'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dateLabel', 'updatedAt'])
+          )
+          || (
+            sessionId == 'age_60_plus'
+            && existing().title in ['נשים בגילאי 60+', 'מפגש יום שני']
+            && incoming().title == 'מפגש יום ראשון'
+            && incoming().dateLabel == '27.12.2026'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dateLabel', 'updatedAt'])
           )
           || (
             isPublicRegistrationCounterIncrement(sessionId)
@@ -205,7 +229,7 @@ service cloud.firestore {
 
     match /registrations/{registrationId} {
       allow get: if isValidId(registrationId) && isAdmin();
-      allow list: if isAdmin() && resource.data.sessionId in ['age_45_60', 'age_60_plus'];
+      allow list: if isAdmin();
       allow create: if isValidId(registrationId)
         && isValidRegistration(incoming())
         && registrationId == (incoming().sessionId + '_' + incoming().normalizedPhone)
@@ -217,7 +241,7 @@ service cloud.firestore {
         && (
           (
             incoming().registrationStatus == 'רשומה'
-            && incoming().paymentStatus == 'ממתינה לתשלום'
+            && incoming().paymentStatus in ['לא שולם', 'ממתינה לתשלום']
             && get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount < get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.quota
             && getAfter(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount == get(/databases/$(database)/documents/sessions/$(incoming().sessionId)).data.registeredCount + 1
           )
@@ -258,7 +282,7 @@ service cloud.firestore {
     match /admins/{adminEmail} {
       allow get: if isValidEmailDocId(adminEmail)
         && (isAdmin() || (isVerifiedEmail() && request.auth.token.email.lower() == adminEmail));
-      allow list: if isAdmin() && resource.data.email is string;
+      allow list: if isAdmin();
       allow create: if isValidEmailDocId(adminEmail)
         && isAdmin()
         && isValidAdminUser(incoming())
@@ -267,7 +291,35 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidEmailDocId(adminEmail)
         && isAdmin()
-        && adminEmail != 'daliat20@gmail.com';
+        && !(adminEmail in ['daliat20@gmail.com', 'elsiesissmwm@gmail.com']);
+    }
+
+    match /site_stats/{statId} {
+      allow get: if isValidId(statId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(statId)
+        && statId == 'registration_page'
+        && isValidSiteStats(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            !exists(/databases/$(database)/documents/site_stats/$(statId))
+            && incoming().views in [0, 1]
+          )
+        );
+      allow update: if isValidId(statId)
+        && statId == 'registration_page'
+        && isValidSiteStats(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().views == existing().views + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['views', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
     }
   }
 }

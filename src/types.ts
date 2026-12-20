@@ -1,7 +1,14 @@
 export type SessionId = 'age_45_60' | 'age_60_plus';
 
 export type RegistrationStatus = 'רשומה' | 'רשימת המתנה';
-export type PaymentStatus = 'ממתינה לתשלום' | 'שולם' | 'רשימת המתנה';
+export type PaymentStatus =
+  | 'לא שולם'
+  | 'שולם בפייבוקס'
+  | 'שולם בביט'
+  | 'שולם במזומן'
+  | 'ממתינה לתשלום'
+  | 'שולם'
+  | 'רשימת המתנה';
 export type ConfirmationSentStatus = 'טרם נשלח' | 'נשלח בוואטסאפ' | 'נשלח במייל';
 
 export const HOW_HEARD_OPTIONS = [
