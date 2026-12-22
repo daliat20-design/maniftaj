@@ -192,7 +192,7 @@ service cloud.firestore {
               (sessionId == 'age_45_60' && incoming().title == 'מפגש יום רביעי' && incoming().dateLabel == '23.12.2026')
               || (sessionId == 'age_60_plus' && incoming().title == 'מפגש יום ראשון' && incoming().dateLabel == '27.12.2026')
             )
-            && incoming().payboxUrl == 'https://links.payboxapp.com/BgygqM82s8b'
+            && incoming().payboxUrl == 'https://www.bitpay.co.il/app/share-info?i=RD1Hw-G6&j=true'
           )
         );
       allow update: if isValidId(sessionId)

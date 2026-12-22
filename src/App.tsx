@@ -197,8 +197,7 @@ export default function App() {
                 <p className="font-display font-bold text-[#0F433E] pt-0.5 border-r-3 border-[#E89B25] pr-3">
                   אז מה אומרת? נגלגל קובייה ונראה מה נפתח?
                 </p>
-                <div className="pt-1 space-y-0.5 text-sm sm:text-[15px] text-[#27514C]">
-                  <p className="font-semibold text-[#0F433E]">המפגש מיועד לנשים בגילאי 60+.</p>
+                <div className="pt-1 text-sm sm:text-[15px] text-[#27514C]">
                   <p>מספר המקומות מוגבל כדי לשמור על חוויית משחק בקבוצות קטנות.</p>
                 </div>
               </div>

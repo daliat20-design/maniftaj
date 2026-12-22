@@ -452,7 +452,7 @@ export function RegistrationForm({
               המפגש מלא כרגע — הרשמה לרשימת המתנה ללא תשלום.
             </p>
             <p className="text-[#456863]">
-              במידה ויתפנה מקום, דלית ואלסי יצרו איתך קשר להסדרת התשלום בפייבוקס או בביט ({displayPrice} ש&quot;ח).
+              במידה ויתפנה מקום, דלית ואלסי יצרו איתך קשר להסדרת התשלום בביט ({displayPrice} ש&quot;ח).
             </p>
           </div>
         )}
@@ -485,7 +485,7 @@ export function RegistrationForm({
 
         {!isSelectedFull && (
           <p className="text-xs sm:text-sm text-[#456863] text-center leading-relaxed">
-            התשלום מתבצע באמצעות פייבוקס או ביט. מקומך יובטח לאחר קבלת התשלום.
+            התשלום מתבצע באמצעות קבוצת ביט (Bit). מקומך יובטח לאחר קבלת התשלום.
           </p>
         )}
       </div>

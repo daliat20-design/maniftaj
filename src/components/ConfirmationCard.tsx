@@ -1,9 +1,7 @@
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Calendar, Clock, MapPin, ArrowRight, Smartphone } from 'lucide-react';
+import { Check, Copy, ExternalLink, Calendar, Clock, MapPin, ArrowRight } from 'lucide-react';
+import { BIT_GROUP_URL } from '../services/registrationService';
 import type { RegisterResponse } from '../types';
-
-const BIT_PHONE_RAW = '0508353731';
-const BIT_PHONE_DISPLAY = '050-8353731';
 
 interface ConfirmationCardProps {
   result: RegisterResponse;
@@ -12,7 +10,6 @@ interface ConfirmationCardProps {
 
 export function ConfirmationCard({ result, onReset }: ConfirmationCardProps) {
   const [copiedName, setCopiedName] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
 
   const handleCopyName = async () => {
     try {
@@ -24,17 +21,10 @@ export function ConfirmationCard({ result, onReset }: ConfirmationCardProps) {
     }
   };
 
-  const handleCopyBitPhone = async () => {
-    try {
-      await navigator.clipboard.writeText(BIT_PHONE_RAW);
-      setCopiedPhone(true);
-      setTimeout(() => setCopiedPhone(false), 2500);
-    } catch {
-      // Clipboard API may be unavailable in restricted contexts
-    }
-  };
-
   const isWaitlist = result.registrationStatus === 'רשימת המתנה';
+  const rawPaymentUrl = result.payboxUrl?.trim() || '';
+  const bitPaymentUrl =
+    rawPaymentUrl && !/payboxapp\.com/i.test(rawPaymentUrl) ? rawPaymentUrl : BIT_GROUP_URL;
 
   return (
     <div className="bg-[#FFFDF8] rounded-3xl border border-[#E5DEC9] shadow-[0_12px_40px_-12px_rgba(15,67,62,0.08)] p-6 sm:p-8 text-right">
@@ -57,7 +47,7 @@ export function ConfirmationCard({ result, onReset }: ConfirmationCardProps) {
       {!isWaitlist ? (
         <div className="space-y-4 text-[#0F433E]">
           <p className="text-base sm:text-lg leading-relaxed font-medium">
-            כעת נותר רק להשלים את התשלום בסך <strong className="tabular-nums">{result.priceNis} ש״ח</strong> בפייבוקס או בביט.
+            כעת נותר רק להשלים את התשלום בסך <strong className="tabular-nums">{result.priceNis} ש״ח</strong> בקבוצת הביט (Bit).
           </p>
 
           <div className="bg-[#FAF5E8] border border-[#E5DEC9] rounded-2xl p-4 space-y-2.5">
@@ -86,54 +76,19 @@ export function ConfirmationCard({ result, onReset }: ConfirmationCardProps) {
             </div>
           </div>
 
-          {result.payboxUrl ? (
-            <a
-              href={result.payboxUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-[54px] px-6 py-3.5 rounded-2xl bg-[#E0634B] hover:bg-[#CC523B] text-white font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2.5 shadow-md shadow-[#E0634B]/20 transition-all active:scale-[0.99]"
-            >
-              <span>מעבר לתשלום בפייבוקס ({result.priceNis} ש״ח)</span>
-              <ExternalLink className="w-5 h-5 shrink-0" />
-            </a>
-          ) : (
-            <div className="bg-[#FDF1EE] border border-[#E0634B]/30 rounded-2xl p-4 text-sm text-[#8F3524] leading-relaxed">
-              קישור הפייבוקס למפגש זה עדיין לא הוזן בהגדרות המפגש. פרטייך שמורים אצלנו — ניתן להשלים את התשלום בביט או מיד עם קבלת הקישור מדלית ואלסי.
-            </div>
-          )}
+          <a
+            href={bitPaymentUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[54px] px-6 py-3.5 rounded-2xl bg-[#E0634B] hover:bg-[#CC523B] text-white font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2.5 shadow-md shadow-[#E0634B]/20 transition-all active:scale-[0.99]"
+          >
+            <span>מעבר לתשלום בביט ({result.priceNis} ש״ח)</span>
+            <ExternalLink className="w-5 h-5 shrink-0" />
+          </a>
 
-          {/* אופציה נוספת: תשלום בביט */}
-          <div className="bg-[#F4F8F6] border border-[#C9DFD7] rounded-2xl p-4 space-y-2.5">
-            <div className="flex items-center gap-2 font-display font-bold text-base text-[#0F433E]">
-              <Smartphone className="w-4 h-4 text-[#5C9B8F] shrink-0" />
-              <span>אפשרות נוספת: תשלום בביט (Bit)</span>
-            </div>
-            <p className="text-sm text-[#27514C] leading-relaxed">
-              ניתן להעביר <strong className="tabular-nums">{result.priceNis} ש״ח</strong> באפליקציית ביט לנייד של דלית (דלית כורה), ולציין בהערה את שמך המלא:
-            </p>
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF8] border border-[#C9DFD7] rounded-xl px-4 py-2.5">
-              <span className="font-display font-bold text-lg text-[#0F433E] tabular-nums" dir="ltr">
-                {BIT_PHONE_DISPLAY}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyBitPhone}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F433E] hover:text-[#E0634B] transition-colors min-h-[36px] px-3 rounded-lg bg-[#C9DFD7]/55 hover:bg-[#C9DFD7]/80 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {copiedPhone ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#2A6F63]" />
-                    <span>המספר הועתק</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>העתקת מספר לביט</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
+          <p className="text-xs sm:text-sm text-[#456863] text-center leading-relaxed">
+            הקישור פותח את קבוצת התשלום בביט (Bit). מקומך יובטח לאחר קבלת התשלום.
+          </p>
         </div>
       ) : (
         <div className="space-y-4 text-[#0F433E]">

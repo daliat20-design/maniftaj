@@ -29,6 +29,7 @@ import {
 
 export const PRIMARY_ADMIN_EMAIL = 'daliat20@gmail.com';
 export const COHOST_ADMIN_EMAIL = 'elsiesissmwm@gmail.com';
+export const BIT_GROUP_URL = 'https://www.bitpay.co.il/app/share-info?i=RD1Hw-G6&j=true';
 const SESSION_IDS: SessionId[] = ['age_45_60', 'age_60_plus'];
 
 export const DEFAULT_SESSIONS: Record<SessionId, Omit<PublicSessionInfo, 'remainingSpots' | 'isFull'>> = {
@@ -42,7 +43,7 @@ export const DEFAULT_SESSIONS: Record<SessionId, Omit<PublicSessionInfo, 'remain
     quota: 30,
     registeredCount: 0,
     waitlistCount: 0,
-    payboxUrl: 'https://links.payboxapp.com/BgygqM82s8b',
+    payboxUrl: BIT_GROUP_URL,
   },
   age_60_plus: {
     id: 'age_60_plus',
@@ -54,7 +55,7 @@ export const DEFAULT_SESSIONS: Record<SessionId, Omit<PublicSessionInfo, 'remain
     quota: 30,
     registeredCount: 0,
     waitlistCount: 0,
-    payboxUrl: 'https://links.payboxapp.com/BgygqM82s8b',
+    payboxUrl: BIT_GROUP_URL,
   },
 };
 
@@ -94,6 +95,9 @@ function mapSessionDoc(id: SessionId, data: Record<string, unknown>): PublicSess
   const registeredCount = typeof data.registeredCount === 'number' ? data.registeredCount : 0;
   const waitlistCount = typeof data.waitlistCount === 'number' ? data.waitlistCount : 0;
   const remainingSpots = Math.max(0, quota - registeredCount);
+  const rawPaymentUrl = typeof data.payboxUrl === 'string' ? data.payboxUrl.trim() : '';
+  const paymentUrl =
+    !rawPaymentUrl || /payboxapp\.com/i.test(rawPaymentUrl) ? BIT_GROUP_URL : rawPaymentUrl;
   return {
     id,
     title: typeof data.title === 'string' && data.title ? data.title : def.title,
@@ -106,7 +110,7 @@ function mapSessionDoc(id: SessionId, data: Record<string, unknown>): PublicSess
     waitlistCount,
     remainingSpots,
     isFull: remainingSpots === 0,
-    payboxUrl: typeof data.payboxUrl === 'string' ? data.payboxUrl : def.payboxUrl,
+    payboxUrl: paymentUrl,
   };
 }
 
@@ -560,7 +564,7 @@ export async function saveSessionConfigs(
   for (const item of updates) {
     const paybox = item.payboxUrl.trim();
     if (paybox && !/^https?:\/\/.+/i.test(paybox)) {
-      throw new Error('קישור הפייבוקס חייב להתחיל ב-https:// או http://');
+      throw new Error('קישור התשלום בביט חייב להתחיל ב-https:// או http://');
     }
     const quota = Math.round(Number(item.quota));
     if (!Number.isInteger(quota) || quota < 1 || quota > 500) {

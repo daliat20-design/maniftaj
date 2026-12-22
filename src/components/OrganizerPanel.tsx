@@ -454,7 +454,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
             className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D9D0BA] bg-[#FAF5E8] hover:bg-[#EFE7D3] text-[#0F433E] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Settings className="w-4 h-4" />
-            <span>עריכת מפגשים ופייבוקס</span>
+            <span>עריכת מפגשים וביט</span>
           </button>
           <button
             type="button"
@@ -723,7 +723,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
         >
           <div>
             <h3 className="font-display text-lg font-bold text-[#0F433E]">
-              עריכת פרטי המפגשים (תאריכים, שעות, מחיר, מכסה וקישור פייבוקס)
+              עריכת פרטי המפגשים (תאריכים, שעות, מחיר, מכסה וקישור ביט)
             </h3>
             <p className="text-sm text-[#456863]">
               כל שינוי שתשמרי כאן יתעדכן מיד בדף ההרשמה הציבורי — ניתן להשתמש במערכת גם לערבי משחק עתידיים.
@@ -865,7 +865,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                     </div>
                     <div className="col-span-2">
                       <label className="block text-xs font-semibold text-[#0F433E] mb-1">
-                        קישור פייבוקס למפגש
+                        קישור לקבוצת ביט (Bit)
                       </label>
                       <input
                         type="url"
@@ -877,7 +877,7 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                             [session.id]: { ...p[session.id], payboxUrl: e.target.value },
                           }))
                         }
-                        placeholder="https://links.payboxapp.com/..."
+                        placeholder="https://www.bitpay.co.il/..."
                         className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFDF8] border border-[#D9D0BA] text-sm text-[#0F433E] text-left"
                       />
                     </div>
