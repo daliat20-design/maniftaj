@@ -87,7 +87,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'sessionId', 'sessionTitle', 'sessionDateLabel',
           'firstName', 'lastName', 'phone', 'normalizedPhone',
-          'email', 'city', 'howHeard', 'updatesConsent',
+          'email', 'city', 'ageGroup', 'howHeard', 'updatesConsent',
           'registrationStatus', 'paymentStatus', 'paidAmount',
           'confirmationSentStatus', 'createdAt'
         ])
@@ -100,6 +100,7 @@ service cloud.firestore {
         && data.normalizedPhone is string && data.normalizedPhone.size() == 10 && data.normalizedPhone.matches('^05[0-9]{8}$')
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 150 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')
         && data.city is string && data.city.size() >= 1 && data.city.size() <= 100
+        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 16 && data.ageGroup in ['', '45-50', '50-55', '55-60', '60+']))
         && data.howHeard in [
           '',
           'דרך המרכז הקהילתי',

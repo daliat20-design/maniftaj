@@ -1010,6 +1010,16 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                         </div>
                         <div className="text-xs text-[#456863]">
                           {reg.city}
+                          {reg.ageGroup ? (
+                            <>
+                              {' · גיל '}
+                              <span dir="ltr" className="tabular-nums">
+                                {reg.ageGroup}
+                              </span>
+                            </>
+                          ) : (
+                            ''
+                          )}
                           {reg.howHeard ? ` · ${reg.howHeard}` : ''}
                           {reg.updatesConsent ? ' · אישרה עדכונים' : ''}
                         </div>
@@ -1155,7 +1165,16 @@ export function OrganizerPanel({ onBackToForm, onSessionsUpdated }: OrganizerPan
                       {reg.email} · {reg.city}
                     </div>
                     <div className="text-xs text-[#456863]">
-                      מקור הגעה: {reg.howHeard || 'לא צוין'} · עדכונים: {reg.updatesConsent ? 'כן' : 'לא'}
+                      טווח גילאים:{' '}
+                      {reg.ageGroup ? (
+                        <span dir="ltr" className="tabular-nums font-medium text-[#0F433E]">
+                          {reg.ageGroup}
+                        </span>
+                      ) : (
+                        'לא צוין'
+                      )}{' '}
+                      · מקור הגעה: {reg.howHeard || 'לא צוין'} · עדכונים:{' '}
+                      {reg.updatesConsent ? 'כן' : 'לא'}
                     </div>
                   </div>
 

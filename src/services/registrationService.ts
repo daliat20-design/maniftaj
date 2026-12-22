@@ -16,6 +16,7 @@ import {
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AGE_GROUP_OPTIONS,
   HOW_HEARD_OPTIONS,
   type AdminUserRecord,
   type ConfirmationSentStatus,
@@ -202,6 +203,7 @@ export async function submitRegistration(payload: RegisterPayload): Promise<Regi
   const normalizedPhone = normalizeIsraeliPhone(payload.phone);
   const email = payload.email.trim().toLowerCase().slice(0, 150);
   const city = payload.city.trim().slice(0, 100);
+  const ageGroup = (payload.ageGroup ?? '').trim();
   const howHeard = payload.howHeard.trim();
   const updatesConsent = Boolean(payload.updatesConsent);
   const joinWaitlist = Boolean(payload.joinWaitlist);
@@ -223,6 +225,9 @@ export async function submitRegistration(payload: RegisterPayload): Promise<Regi
   }
   if (!city) {
     throw new RegistrationDomainError('VALIDATION', 'יש להזין יישוב מגורים');
+  }
+  if (ageGroup && !(AGE_GROUP_OPTIONS as readonly string[]).includes(ageGroup)) {
+    throw new RegistrationDomainError('VALIDATION', 'יש לבחור טווח גילאים תקין');
   }
   if (howHeard && !(HOW_HEARD_OPTIONS as readonly string[]).includes(howHeard)) {
     throw new RegistrationDomainError('VALIDATION', 'יש לבחור אפשרות תקינה בשדה איך שמעת עלינו');
@@ -273,6 +278,7 @@ export async function submitRegistration(payload: RegisterPayload): Promise<Regi
         normalizedPhone,
         email,
         city,
+        ageGroup,
         howHeard,
         updatesConsent,
         registrationStatus,
@@ -398,6 +404,7 @@ export async function fetchAdminDashboard(): Promise<{
         normalizedPhone: String(data.normalizedPhone ?? ''),
         email: String(data.email ?? ''),
         city: String(data.city ?? ''),
+        ageGroup: String(data.ageGroup ?? ''),
         howHeard: String(data.howHeard ?? ''),
         updatesConsent: Boolean(data.updatesConsent),
         registrationStatus: data.registrationStatus,
@@ -645,6 +652,7 @@ export function downloadRegistrationsCsv(registrations: RegistrationRecord[]): v
     'מספר טלפון נייד',
     'כתובת מייל',
     'יישוב מגורים',
+    'טווח גילאים',
     'איך שמעת עלינו?',
     'אישור קבלת עדכונים',
     'סטטוס הרשמה',
@@ -662,6 +670,7 @@ export function downloadRegistrationsCsv(registrations: RegistrationRecord[]): v
     r.phone,
     r.email,
     r.city,
+    r.ageGroup,
     r.howHeard,
     r.updatesConsent ? 'כן' : 'לא',
     r.registrationStatus,

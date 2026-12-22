@@ -20,6 +20,9 @@ export const HOW_HEARD_OPTIONS = [
   'אחר',
 ] as const;
 
+export const AGE_GROUP_OPTIONS = ['45-50', '50-55', '55-60', '60+'] as const;
+export type AgeGroupOption = (typeof AGE_GROUP_OPTIONS)[number];
+
 export interface SessionConfig {
   id: SessionId;
   title: string;
@@ -61,6 +64,7 @@ export interface RegistrationRecord {
   normalizedPhone: string;
   email: string;
   city: string;
+  ageGroup: string;
   howHeard: string;
   updatesConsent: boolean;
   registrationStatus: RegistrationStatus;
@@ -82,6 +86,7 @@ export interface RegisterPayload {
   phone: string;
   email: string;
   city: string;
+  ageGroup?: string;
   howHeard: string;
   updatesConsent: boolean;
   joinWaitlist?: boolean;

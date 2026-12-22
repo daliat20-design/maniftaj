@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Lock, AlertCircle, Loader2, ArrowLeft, Calendar, Check } from 'lucide-react';
 import {
+  AGE_GROUP_OPTIONS,
   HOW_HEARD_OPTIONS,
   type PublicSessionInfo,
   type RegisterResponse,
@@ -44,6 +45,7 @@ export function RegistrationForm({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('');
+  const [ageGroup, setAgeGroup] = useState('');
   const [howHeard, setHowHeard] = useState('');
   const [updatesConsent, setUpdatesConsent] = useState(false);
 
@@ -102,6 +104,7 @@ export function RegistrationForm({
         phone: phone.trim(),
         email: email.trim(),
         city: city.trim(),
+        ageGroup,
         howHeard,
         updatesConsent,
         joinWaitlist: isSelectedFull,
@@ -409,6 +412,33 @@ export function RegistrationForm({
             </select>
           </div>
         </div>
+
+        <fieldset className="space-y-2">
+          <legend className="block text-sm font-semibold text-[#0F433E]">
+            טווח גילאים <span className="text-xs font-normal text-[#456863]">(רשות)</span>
+          </legend>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {AGE_GROUP_OPTIONS.map((option) => {
+              const selected = ageGroup === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setAgeGroup((prev) => (prev === option ? '' : option))}
+                  dir="ltr"
+                  className={`min-h-[48px] px-3 py-2 rounded-xl border-2 text-base font-semibold tabular-nums transition-all cursor-pointer ${
+                    selected
+                      ? 'border-[#E0634B] bg-[#FDF1EC] text-[#0F433E] shadow-[0_4px_12px_-6px_rgba(224,99,75,0.45)]'
+                      : 'border-[#E5DEC9] bg-[#FAF5E8]/55 text-[#27514C] hover:border-[#5C9B8F] hover:bg-[#FAF5E8]'
+                  }`}
+                >
+                  {option}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
       </div>
 
       {/* 3. אישור קבלת עדכונים */}

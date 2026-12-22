@@ -119,6 +119,11 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "ageGroup": {
+          "type": "string",
+          "enum": ["", "45-50", "50-55", "55-60", "60+"],
+          "maxLength": 16
+        },
         "howHeard": {
           "type": "string",
           "enum": [
